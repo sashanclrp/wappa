@@ -6,8 +6,6 @@ Reviewed for 0.34.8 on 2026-11-08 against the current code, recorded live eviden
 
 1. [261105-mid-inbox-connector-contract.md](./in_progress/261105-mid-inbox-connector-contract.md): shared connectors implemented and hardened. Core Instagram Gate B passed. Open Wappa work is the WhatsApp Embedded Signup acceptance, and deferred credential-step/new-number registration support when those paths are built. Host migration belongs in the Host backlog.
 
-3. [261106-architecture-hardening/](./in_progress/261106-architecture-hardening/plan.md): H-01–H-25 and H-28–H-31 implemented; H-27 proposal rename complete. H-26 User profile reading, H-32 final docs/ADR reconciliation, H-33 third-Platform/two-Platform proof and final verification remain. The plan contains per-item status; historical audits are not fresh implementation instructions.
-
 ## Pending
 
 None.
