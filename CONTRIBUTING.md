@@ -14,6 +14,10 @@ uv sync --group dev
 
 Copy `.env.example` to `.env` and fill in the values you need; it explains every variable and both Inbox Routing Modes.
 
+## Documentation
+
+Use the [documentation index](docs/README.md) to find the current owner. Before adding, moving or deleting docs, follow the [documentation guide](docs/documentation.md) and run `python3 scripts/check-docs.py`. Each mapped context has a README that links its glossary, architecture, source and tests. Shared owners may be inherited.
+
 ## Backlog and planning
 
 Larger work is planned in [`docs/backlog/`](docs/backlog/README.md); [`BACKLOG-EXECUTION-PLAN.md`](docs/backlog/BACKLOG-EXECUTION-PLAN.md) orders it. A backlog item lives in `drafts/`, `pending/`, or `in_progress/` depending on how settled it is, and completed items are **deleted** — git history is the archive.

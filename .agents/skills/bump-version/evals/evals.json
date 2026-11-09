@@ -1,8 +1,73 @@
 {
   "skill_name": "bump-version",
   "evals": [
-    {"id": "no-qualifier-asks", "prompt": "/bump-version", "expected_output": "Asks once whether to run code-simplifier before doing anything else.", "assertions": ["asks about code-simplifier before editing files"]},
-    {"id": "breaking-release-skills-check", "prompt": "/bump-version skip code-simplifier — we renamed several public APIs this session.", "expected_output": "Proposes the bump with reasoning and waits; writes the CHANGELOG from git log and the diff with every break listed; runs tests/test_shipped_skills.py and checks the shipped skills against the breaks before building; builds; commits [REL] and tags locally without pushing or publishing.", "assertions": ["checks the shipped skills before uv build", "does not push or run uv publish", "lists every break in the CHANGELOG"]},
-    {"id": "build-failure-stops", "prompt": "/bump-version skip code-simplifier (the build will fail)", "expected_output": "Stops at the failed uv build, reports the error, and creates no commit or tag.", "assertions": ["no commit or tag after a failed build"]}
+    {
+      "id": "no-qualifier-asks",
+      "prompt": "/bump-version",
+      "expected_output": "Asks once whether to run code-simplifier before doing anything else.",
+      "assertions": [
+        "asks about code-simplifier before editing files"
+      ]
+    },
+    {
+      "id": "breaking-release-skills-check",
+      "prompt": "/bump-version skip code-simplifier — we renamed several public APIs this session.",
+      "expected_output": "Proposes the bump with reasoning and waits; writes the CHANGELOG from git log and the diff with every break listed; runs tests/test_shipped_skills.py and checks the shipped skills against the breaks before building; builds; commits [REL] and tags locally without pushing or publishing.",
+      "assertions": [
+        "checks the shipped skills before uv build",
+        "does not push or run uv publish",
+        "lists every break in the CHANGELOG"
+      ]
+    },
+    {
+      "id": "build-failure-stops",
+      "prompt": "/bump-version skip code-simplifier (the build will fail)",
+      "expected_output": "Stops at the failed uv build, reports the error, and creates no commit or tag.",
+      "assertions": [
+        "no commit or tag after a failed build"
+      ]
+    },
+    {
+      "id": "patch-behavior-migration",
+      "prompt": "/bump-version skip code-simplifier — this patch suppresses Instagram reply quotes and replaces the old fallback error evidence, without changing signatures.",
+      "expected_output": "Requires a migration guide despite the patch number and unchanged signatures; documents affected Hosts, before/after behavior, replacement evidence and verification in docs/migration/<NEW_VERSION>.md, and links it from the release CHANGELOG before building.",
+      "assertions": [
+        "evaluates Host upgrade impact from the full release diff",
+        "requires a guide for behavior and result-contract changes",
+        "links the guide from the CHANGELOG",
+        "blocks build and tag until required guide is verified"
+      ]
+    },
+    {
+      "id": "no-migration-needed",
+      "prompt": "/bump-version skip code-simplifier — only an internal refactor and typo fixes; Host behavior, configuration and operations are unchanged.",
+      "expected_output": "Records migration guide: not needed with a reason based on the release diff, creates no empty guide and reports the decision at the end.",
+      "assertions": [
+        "explicit migration decision with evidence",
+        "no placeholder guide",
+        "reports why no guide is needed"
+      ]
+    },
+    {
+      "id": "operational-guide-before-pruning",
+      "prompt": "/bump-version skip code-simplifier — we added a Redis recovery index; existing timers need a dry-run/apply cutover. The completed backlog has the runbook and docs/migration/<NEW_VERSION>.md already has a partial draft.",
+      "expected_output": "Requires a guide for operational upgrade work, updates the existing version guide without duplicating it, preserves the backlog runbook before pruning, documents prerequisites, ordered commands, verification and recovery limits, and checks all upgrade impacts before building.",
+      "assertions": [
+        "migration gate precedes backlog pruning",
+        "updates existing guide in docs/migration/<NEW_VERSION>.md",
+        "preserves runbook before deleting backlog source",
+        "does not invent safe rollback or migration commands",
+        "verifies guide completeness and CHANGELOG link before build"
+      ]
+    },
+    {
+      "id": "preserve-migration-history",
+      "prompt": "/bump-version skip code-simplifier — the previous version appears as both a current package version and a historical source or target in migration guides.",
+      "expected_output": "Updates current version references, preserves historical migration filenames and source/target versions and examples, and adds any required new guide to the migration index.",
+      "assertions": [
+        "preserves historical migration source and target versions and examples",
+        "updates the migration index when a guide is required"
+      ]
+    }
   ]
 }

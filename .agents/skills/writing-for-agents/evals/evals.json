@@ -1,0 +1,33 @@
+{
+  "skill": "writing-for-agents",
+  "evals": [
+    {
+      "id": "trim-agents-md",
+      "prompt": "Review this AGENTS.md section for bloat.",
+      "expected_output": "Applies the information hierarchy, context pointers and pruning rules: discloses branch-only material, removes no-ops and stale restatements of the environment.",
+      "assertions": [
+        "Moves branch-only reference behind a pointer",
+        "Removes restatements the environment already provides",
+        "Prefers positive instructions over prohibitions"
+      ]
+    },
+    {
+      "id": "branch-disclosure",
+      "prompt": "Review a skill whose main file mixes universal steps with a long reference needed for one branch.",
+      "expected_output": "Keeps universal steps in order and moves branch-only reference behind a clear trigger pointer.",
+      "assertions": [
+        "preserves universal steps",
+        "adds a clear pointer for the branch"
+      ]
+    },
+    {
+      "id": "completion-criterion",
+      "prompt": "Improve a release checklist step that says to review all migration impacts but has no completion criterion.",
+      "expected_output": "Adds a checkable and exhaustive completion criterion for every identified migration impact.",
+      "assertions": [
+        "defines a checkable completion criterion",
+        "accounts for every identified impact"
+      ]
+    }
+  ]
+}

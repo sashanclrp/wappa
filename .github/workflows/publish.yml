@@ -3,7 +3,7 @@ name: Publish to PyPI
 # Publishes wappa to PyPI whenever a release tag (vX.Y.Z) is pushed.
 # Authentication uses PyPI Trusted Publishing (OIDC) — no API token is stored
 # in the repo or in .env. The one-time PyPI setup is documented in
-# .github/workflows/PUBLISHING.md.
+# docs/maintainers/publishing.md.
 
 on:
   push:

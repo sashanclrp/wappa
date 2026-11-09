@@ -45,7 +45,7 @@ Write Markdown prose one line per paragraph; hard line breaks only for list item
 
 ## Documentation in the same change
 
-Update the documentation graph in the same change as the code it describes:
+Use the `wappa-develop` documentation reference to identify gaps and writing order. Run `python3 scripts/check-docs.py` to check mapped context owners and documentation navigation. Update the documentation graph in the same change as the code it describes:
 
 | File | When to update |
 | --- | --- |

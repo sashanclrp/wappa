@@ -789,7 +789,7 @@ one of those deliveries failed with
 and returned `HTTP 400`. Ordinary messages kept working, but Meta retried each
 rejected click event, and sustained 400s put the webhook at risk of being
 throttled. Payload shapes and the reasoning are recorded in
-[META-CHANGELOGS.md](META-CHANGELOGS.md).
+[META-CHANGELOGS.md](docs/platforms/meta-changes.md).
 
 ### Fixed
 - `user_actions` webhooks now parse and dispatch instead of returning `HTTP 400`.
@@ -891,7 +891,7 @@ lost while plain text messages kept working.
 Updates Wappa's WhatsApp identity contract for Meta's 2026 BSUID and username
 rollout. The production trigger, exact payload changes, host migration work,
 Meta restrictions, and API-family boundaries are recorded in
-[META-CHANGELOGS.md](META-CHANGELOGS.md#2026-07-21-bsuids-usernames-and-optional-phone-numbers).
+[META-CHANGELOGS.md](docs/platforms/meta-changes.md#2026-07-21-bsuids-usernames-and-optional-phone-numbers).
 
 ### Added
 - Parent BSUID and username-only webhook coverage for inbound messages,
@@ -1641,7 +1641,7 @@ Messenger middleware pipeline. Replaces the inheritance-based wrapper stack (``S
 - **``SSELifecycleMiddleware``** — ``wappa/core/messaging/middleware/sse_lifecycle.py``. ~50 LOC. Replaces the 465-LOC ``SSEMessengerWrapper`` with the same ``flush → await → publish`` semantics and the same wire envelope.
 - **``PubSubNotificationMiddleware``** — ``wappa/core/messaging/middleware/pubsub_notification.py``. Replaces ``PubSubMessengerWrapper``. App-scoped (constructed once); reads tenant + user identity from the active ``SSEEventContext`` instead of per-request construction.
 - **``MessengerPipeline.raw_messenger`` and ``MessengerPipeline.middleware_chain``** — public introspection properties so tests and debugging no longer need underscore drilling.
-- **Docs** — new [MessengerMiddleware.md](./wappa/core/plugins/README/MessengerMiddleware.md) covering the pipeline, priority bands, and how to write custom middleware. Architecture.md, SSEEventsPlugin.md, and RedisPubSubPlugin.md updated to describe the new surface.
+- **Docs** — new [MessengerMiddleware.md](docs/guides/messenger-middleware.md) covering the pipeline, priority bands, and how to write custom middleware. Architecture.md, SSEEventsPlugin.md, and RedisPubSubPlugin.md updated to describe the new surface.
 
 ### Changed
 - **``WebhookController._create_request_handler``** — the hardcoded ``if app.state.pubsub_wrap_messenger / if app.state.sse_wrap_messenger`` branching is gone. It builds one ``MessengerPipeline`` from ``app.state.messenger_middleware`` regardless of which plugins are active.
@@ -1677,7 +1677,7 @@ builder.add_messenger_middleware(
 ```
 
 ### Backlog
-A future [Domain Event Bus](wappa/core/plugins/README/MessengerMiddleware.md#future-work) (``bus.subscribe(OutgoingMessageDispatched, handler)`` replacing middleware-as-subscribers) is documented but explicitly deferred — the current surface handles the observed workload; the bus will be promoted when ≥5 observers of the same event exist in production or when cross-event subscriber composition becomes necessary.
+A future [Domain Event Bus](docs/guides/messenger-middleware.md#future-work) (``bus.subscribe(OutgoingMessageDispatched, handler)`` replacing middleware-as-subscribers) is documented but explicitly deferred — the current surface handles the observed workload; the bus will be promoted when ≥5 observers of the same event exist in production or when cross-event subscriber composition becomes necessary.
 
 ## [0.3.7] - 2026-04-20
 

@@ -37,6 +37,8 @@ def _markdown_docs() -> list[Path]:
     docs.append(REPO / "ARCHITECTURE.md")
     docs.extend(sorted((REPO / "wappa").rglob("ARCHITECTURE.md")))
     docs.append(REPO / "docs" / "public-contract.md")
+    docs.append(REPO / "docs" / "documentation.md")
+    docs.extend(sorted((REPO / "docs" / "guides").glob("*.md")))
     docs.extend(sorted(REPO.glob(".agents/skills/wappa-*/**/*.md")))
     return [
         doc

@@ -1,27 +1,23 @@
-# Documentation map
+# Wappa documentation
 
-| Kind | One home | What belongs | Naming rule |
-| --- | --- | --- | --- |
-| Public contract | [docs root](public-contract.md) | Host imports, calls, configuration and observable behavior | `public-contract.md` |
-| Decision | [adr/](adr/) | Current decision and trade-off per decision cluster | `NNNN-subject.md`; update the cluster in place |
-| Migration guide | [migration/](migration/) | Host upgrade actions and breaking changes | `VERSION.md` for new guides; existing descriptive/versioned names stay valid |
-| Platform reference | [platforms/](platforms/) | Native mappings, constraints and source observations | `platform.md`, `platform-topic.md` or shared `topic.md`; `checked_on` for external facts |
-| Live evidence | [verification/](verification/) | Dated setup, actions, observations and limits; distinguish offline checks | `YYMMDD-subject.md`, date of first verification |
-| Design session record | [design-sessions/](design-sessions/) | Dated questions and answers; link current decisions/contracts | `YYMMDD-subject.md` |
-| Engineering request record | [tech-requests/](tech-requests/) | Existing numbered requests and distinct execution traces; historical, not an active queue | `NNN-subject.md`; one record per request |
-| Backlog and active plan | [backlog/](backlog/README.md) | Unfinished work, acceptance criteria and execution order | `YYMMDD-urgency-subject.md`, or `YYMMDD-feature/plan.md`; state folders follow the backlog rules |
+Start here to find a document or choose where new material belongs. Paths in this map are relative to the repository root. The repository docs describe this checkout; use the migration guides and release changelog when working with an installed version.
 
-## Platform references
+[Creating or reorganizing docs? Read the documentation guide.](documentation.md)
 
-- [Instagram](platforms/instagram.md): native capability inventory, boundaries and live qualifications.
-- [Instagram setup observations](platforms/instagram-setup.md) and [WhatsApp setup observations](platforms/whatsapp-setup.md): dashboard details behind portable setup guidance.
-- [Media format evidence](platforms/media-formats.md): raw format/rendering results behind preparation guidance.
-- [Rate limits](platforms/rate-limits.md): Meta quotas, codes and observed development-app blocks.
+## Find by task
 
-## Authority and upkeep
-
-- Domain language lives in [CONTEXT.md](../CONTEXT.md); [CONTEXT-MAP.md](../CONTEXT-MAP.md) locates context glossaries. Architecture stays beside the code.
-- The public contract owns APIs; ADRs own reasons; Platform references own native facts; verification records own dated outcomes. Link between them rather than copy.
-- Shipped [Host skills](../wappa/cli/skills/) own portable usage instructions. Platform files identify whether they supply source evidence or supplement those instructions; the maintainer [wappa-develop skill](../.agents/skills/wappa-develop/SKILL.md) owns the change workflow.
-- Keep one line per prose paragraph. Preserve historical results, label their date and limitations, and mask account identifiers. Do not teach obsolete snapshots as current behavior.
-- Put new unfinished work in the backlog. Merge duplicate records and delete completed plans; git history is the archive. No second session, personal-doc or implementation-plan folder.
+| I need to… | Read |
+| --- | --- |
+| Install Wappa and run an example | [Project README](../README.md), then [example applications](../wappa/cli/examples/) |
+| Build a Host Application | [Host skill map](guides/README.md), including messaging, account connection, storage and scheduled work |
+| Configure plugins or middleware | [Plugin guide](guides/plugins.md) |
+| Connect a browser or broker | [Event streams](guides/event-streams.md) and [Host frontends](guides/host-frontends.md) |
+| Receive an external callback | [External webhooks](guides/external-webhooks.md) |
+| Upgrade an existing Host | [Migration index](migration/README.md), then [CHANGELOG](../CHANGELOG.md) |
+| Check an API promise or import | [Public contract](public-contract.md) |
+| Check a Meta constraint or setup observation | [Platform index](platforms/README.md) |
+| Find what was actually tested live | [Verification index](verification/README.md) |
+| Contribute or run checks | [Contributing](../CONTRIBUTING.md) and [coding standards](../CODING_STANDARDS.md) |
+| Cut or publish a release | [Publishing](maintainers/publishing.md) and the [bump-version skill](../.agents/skills/bump-version/SKILL.md) |
+| Pick the next implementation task | [Backlog execution plan](backlog/BACKLOG-EXECUTION-PLAN.md) |
+| Understand domain language or a design decision | [Context map](../CONTEXT-MAP.md), [root architecture](../ARCHITECTURE.md) and [ADRs](adr/) |

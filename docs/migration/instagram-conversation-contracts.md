@@ -1,6 +1,6 @@
 # Instagram conversation contract migration
 
-Status: implemented in the working tree (unreleased). The DirectMessage
+Release scope: 0.34.0. This is a version-specific migration supplement. The DirectMessage
 migration plus PrivateReply, public comment replies, new event lanes, Comment
 Controls, content reads, trusted credential access, Instagram extension fields
 and Unified Login primitives are shipped as code with offline tests; live

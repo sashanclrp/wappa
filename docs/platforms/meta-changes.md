@@ -1,8 +1,8 @@
-# Meta WhatsApp Platform Compatibility Log
+# Meta change history
 
-This file tracks upstream Meta changes that alter Wappa's WhatsApp contract.
-`CHANGELOG.md` records Wappa releases; this file records why each Meta-driven
-release exists, the payload shapes it covers, and what host applications must do.
+[Platform index](README.md) · [Wappa releases](../../CHANGELOG.md)
+
+Historical record of upstream changes and the Wappa releases that responded to them. Each entry describes that release's behavior, including names and logging that may since have changed. This is not current implementation guidance; use the [public contract](../public-contract.md), [Host guides](../guides/README.md) and [migration index](../migration/README.md) for this checkout. No upstream facts were rechecked during this reorganization.
 
 ## 2026-07-29: `marketing_messages_link_click_data.client_user_agent`
 

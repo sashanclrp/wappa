@@ -1,5 +1,7 @@
 # Wappa Plugin Architecture
 
+Historical overview. The current [plugin architecture](../ARCHITECTURE.md) and [plugin protocol](../../factory/plugin.py) own lifecycle behavior; use the [plugin guide](../../../../docs/guides/plugins.md) for current usage. This older overview retains descriptions of removed APIs and is not an implementation recipe.
+
 ## Overview
 
 Wappa uses a plugin-based architecture to extend FastAPI applications. Every piece of functionality -- middleware, routes, database connections, caching, authentication, real-time events -- is implemented as a plugin. This ensures a consistent lifecycle, clean separation of concerns, and composable application assembly.
@@ -52,7 +54,7 @@ The builder exposes these registration methods that plugins call during `configu
 - `builder.add_router(router, **kwargs)` -- register a FastAPI router
 - `builder.add_startup_hook(hook, priority=50)` -- register an async startup function
 - `builder.add_shutdown_hook(hook, priority=50)` -- register an async shutdown function
-- `builder.add_messenger_middleware(mw, priority=50)` -- register outbound **messenger** middleware (see [MessengerMiddleware](./MessengerMiddleware.md))
+- `builder.add_messenger_middleware(mw, priority=50)` -- register outbound **messenger** middleware (see [MessengerMiddleware](../../../../docs/guides/messenger-middleware.md))
 
 ### Wappa Class
 
@@ -123,7 +125,7 @@ self.messenger.send_text(...)
 
 Because higher priority runs its post-hook **last**, a higher-priority middleware sees the result only after every lower-priority middleware has completed. This is what guarantees, for example, that a cache write at priority 50 finishes before the SSE `outgoing_bot_message` publish at priority 70 — the ordering is declarative, not topological.
 
-Full guide: [MessengerMiddleware.md](./MessengerMiddleware.md).
+Full guide: [MessengerMiddleware.md](../../../../docs/guides/messenger-middleware.md).
 
 ## Plugin Categories
 
@@ -146,7 +148,7 @@ Full guide: [MessengerMiddleware.md](./MessengerMiddleware.md).
 - **CustomMiddlewarePlugin** -- generic wrapper for any user-defined middleware
 
 ### Outbound Messaging
-- **Messenger Middleware Pipeline** -- priority-ordered middleware around every `self.messenger.send_*` call; how SSEEventsPlugin and RedisPubSubPlugin intercept outbound messages without wrapping the whole messenger class. See [MessengerMiddleware.md](./MessengerMiddleware.md).
+- **Messenger Middleware Pipeline** -- priority-ordered middleware around every `self.messenger.send_*` call; how SSEEventsPlugin and RedisPubSubPlugin intercept outbound messages without wrapping the whole messenger class. See [MessengerMiddleware.md](../../../../docs/guides/messenger-middleware.md).
 
 ### Integrations
 - **WebhookPlugin** -- custom webhook endpoints for payment providers and third-party services
@@ -258,20 +260,20 @@ app.add_plugin(MyPlugin(some_config="value"))
 
 | Plugin | File | README |
 |---|---|---|
-| WappaCorePlugin | `wappa_core_plugin.py` | [WappaCorePlugin.md](./WappaCorePlugin.md) |
-| RedisPlugin | `redis_plugin.py` | [RedisPlugin.md](./RedisPlugin.md) |
-| PostgresDatabasePlugin | `postgres_database_plugin.py` | [PostgresDatabasePlugin.md](./PostgresDatabasePlugin.md) |
-| SSEEventsPlugin | `sse_events_plugin.py` | [SSEEventsPlugin.md](./SSEEventsPlugin.md) |
-| RedisPubSubPlugin | `redis_pubsub_plugin.py` | [RedisPubSubPlugin.md](./RedisPubSubPlugin.md) |
-| SchedulingPlugin | `scheduling_plugin.py` | [SchedulingPlugin.md](./SchedulingPlugin.md) |
-| AuthPlugin | `auth_plugin.py` | [AuthPlugin.md](./AuthPlugin.md) |
-| CORSPlugin | `cors_plugin.py` | [CORSPlugin.md](./CORSPlugin.md) |
-| RateLimitPlugin | `rate_limit_plugin.py` | [RateLimitPlugin.md](./RateLimitPlugin.md) |
-| CustomMiddlewarePlugin | `custom_middleware_plugin.py` | [CustomMiddlewarePlugin.md](./CustomMiddlewarePlugin.md) |
-| WebhookPlugin | `webhook_plugin.py` | [WebhookPlugin.md](./WebhookPlugin.md) |
+| WappaCorePlugin | `wappa_core_plugin.py` | [WappaCorePlugin.md](../../../../docs/guides/plugins.md#app-assembly-and-lifecycle) |
+| RedisPlugin | `redis_plugin.py` | [RedisPlugin.md](../../../../docs/guides/plugins.md#storage) |
+| PostgresDatabasePlugin | `postgres_database_plugin.py` | [PostgresDatabasePlugin.md](../../../../docs/guides/plugins.md#storage) |
+| SSEEventsPlugin | `sse_events_plugin.py` | [SSEEventsPlugin.md](../../../../docs/guides/event-streams.md#server-sent-events) |
+| RedisPubSubPlugin | `redis_pubsub_plugin.py` | [RedisPubSubPlugin.md](../../../../docs/guides/event-streams.md#redis-pubsub) |
+| SchedulingPlugin | `scheduling_plugin.py` | [SchedulingPlugin.md](../../../../docs/guides/plugins.md#scheduled-work) |
+| AuthPlugin | `auth_plugin.py` | [AuthPlugin.md](../../../../docs/guides/plugins.md#http-middleware) |
+| CORSPlugin | `cors_plugin.py` | [CORSPlugin.md](../../../../docs/guides/plugins.md#http-middleware) |
+| RateLimitPlugin | `rate_limit_plugin.py` | [RateLimitPlugin.md](../../../../docs/guides/plugins.md#http-middleware) |
+| CustomMiddlewarePlugin | `custom_middleware_plugin.py` | [CustomMiddlewarePlugin.md](../../../../docs/guides/plugins.md#http-middleware) |
+| WebhookPlugin | `webhook_plugin.py` | [WebhookPlugin.md](../../../../docs/guides/external-webhooks.md) |
 
 ## Cross-cutting surfaces (not plugins)
 
 | Surface | File | README |
 |---|---|---|
-| Messenger Middleware Pipeline | `core/messaging/pipeline.py` | [MessengerMiddleware.md](./MessengerMiddleware.md) |
+| Messenger Middleware Pipeline | `core/messaging/pipeline.py` | [MessengerMiddleware.md](../../../../docs/guides/messenger-middleware.md) |

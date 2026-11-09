@@ -10,7 +10,7 @@ Build intelligent WhatsApp bots, workflows, and chat applications with clean arc
 [![WhatsApp Business API](https://img.shields.io/badge/WhatsApp-Business%20API-25D366.svg)](https://developers.facebook.com/docs/whatsapp)
 [![Version](https://img.shields.io/badge/version-0.34.8-orange.svg)](CHANGELOG.md)
 
-> **v0.32.0 — FastAPI compatibility and router authentication** — Wappa uses FastAPI 0.162.x, keeps public router exemptions within their mounted prefixes, and simplifies cron route registration. See [CHANGELOG.md](CHANGELOG.md).
+See the [release changelog](CHANGELOG.md) and [migration index](docs/migration/README.md) before upgrading an existing Host.
 
 ---
 
@@ -256,18 +256,15 @@ graph TD
 - **FastAPI Core**: Built on modern async Python with automatic OpenAPI docs
 - **Production Ready**: Docker support, Redis caching, structured logging
 
-## 📚 Documentation
+## Documentation
 
-**📖 [Complete Documentation](https://wappa.mimeia.com/docs)**
+Start at the [documentation index](docs/README.md) for the task map, or the [package entry point](wappa/README.md) to work on the library.
 
-### Quick Links
-
-- **🚀 [Quick Start](https://wappa.mimeia.com/docs/getting-started)** - Get running in 5 minutes
-- **🏗️ [Architecture Guide](https://wappa.mimeia.com/docs/concepts/architecture)** - Understanding the framework
-- **📡 [API Reference](https://wappa.mimeia.com/docs/api/messaging)** - Complete messaging API
-- **💾 [State Management](https://wappa.mimeia.com/docs/concepts/state-management)** - Caching and persistence
-- **🚀 [Deploy to Railway](https://wappa.mimeia.com/docs/deployment/railway)** - Production deployment
-- **🛠️ [WhatsApp Setup](https://wappa.mimeia.com/docs/setup/whatsapp-setup)** - Configure WhatsApp Business API
+- [Host guides](docs/guides/README.md): app setup, messaging, account connection, storage and scheduled work.
+- [Migration guides](docs/migration/README.md): version-specific upgrade actions.
+- [Public contract](docs/public-contract.md): supported interfaces and behavior.
+- [Platform references](docs/platforms/README.md) and [verification records](docs/verification/README.md): external constraints and dated live results.
+- [Contributing](CONTRIBUTING.md) and [documentation guide](docs/documentation.md): repository checks, document ownership and reading order.
 
 ### Example Projects
 

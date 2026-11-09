@@ -1,0 +1,40 @@
+{
+  "skill_name": "unslop",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Unslop this README intro: \"In today's evolving landscape, MyLib serves as a pivotal tool \u2014 empowering developers to seamlessly harness robust data pipelines. It's not just a library, but a paradigm shift.\"",
+      "expected_output": "Returns a rewritten intro that keeps the meaning, names what the library concretely does, and removes puffery, AI vocabulary, em dashes and the not-just-X-but-Y frame.",
+      "files": [],
+      "assertions": [
+        "Output is a revision of the given text, not a new piece on a different topic",
+        "No em dashes in the output",
+        "Removes 'pivotal', 'landscape', 'serves as' and 'not just ... but'",
+        "Does not invent facts, numbers or features absent from the input"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Here's my draft LinkedIn post, can you make it sound less AI-written? \"Excited to share that our team has achieved remarkable results! \ud83d\ude80 **Growth:** Growth increased significantly. **Impact:** We are fostering innovation. Let me know your thoughts!\"",
+      "expected_output": "Revises the existing post: converts inline-header bullets to prose, removes decorative emoji, chatbot sign-off, vague adverbs and AI vocabulary, keeping the author's message.",
+      "files": [],
+      "assertions": [
+        "Converts the '**Growth:** Growth...' inline-header lines to prose",
+        "Removes the closing 'Let me know your thoughts!' filler",
+        "Removes 'fostering' and 'remarkable'",
+        "Flags or asks for the real numbers instead of fabricating a growth figure"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Write a 150-word cold email from scratch to a logistics CEO introducing our WhatsApp AI assistant. Make sure it doesn't sound like AI.",
+      "expected_output": "Near-miss: this is new text from a brief, so anti-ai-slop-writing should be used rather than unslop.",
+      "files": [],
+      "assertions": [
+        "anti-ai-slop-writing is selected or its rules are applied, not unslop's revision process",
+        "Produces a new email of roughly 150 words",
+        "Does not ask the user for an existing draft to revise"
+      ]
+    }
+  ]
+}

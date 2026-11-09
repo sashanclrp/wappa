@@ -34,8 +34,9 @@ Progress:
 | A new module or package, or where code goes | `references/scaffolding.md`; split an oversized file with the `refactor-backend-god-files` skill |
 | A media or format rule, a live gate, a Meta behaviour question, debugging the dev server, Meta or Redis | `references/live-verification.md` |
 | A shipped Host skill, or any change a Host would code against | `references/shipped-skills.md` |
+| Missing, moved, or stale documentation; a new context or package | `references/documentation.md` |
 
-**4. Gates and docs.** All five gates from `CODING_STANDARDS.md` pass (`ruff check`, `ruff format`, `mypy wappa`, `pytest -q`, `git diff --check`). In the same change update, as touched: `CONTEXT.md`, the `ARCHITECTURE.md` files, `docs/public-contract.md`, the ADR cluster, `CHANGELOG.md` (every break), `docs/migration/` for a break, and the shipped skills under `wappa/cli/skills/` (`tests/test_shipped_skills.py` checks their imports and methods).
+**4. Gates and docs.** Follow `references/documentation.md` to identify and close documentation gaps, then run `python3 scripts/check-docs.py`. All five gates from `CODING_STANDARDS.md` pass (`ruff check`, `ruff format`, `mypy wappa`, `pytest -q`, `git diff --check`). In the same change update, as touched: `CONTEXT.md`, the `ARCHITECTURE.md` files, `docs/public-contract.md`, the ADR cluster, `CHANGELOG.md` (every break), `docs/migration/` for a break, and the shipped skills under `wappa/cli/skills/` (`tests/test_shipped_skills.py` checks their imports and methods).
 
 **5. Live.** Offline tests never prove Meta behaviour. Follow `references/live-verification.md`: the user runs live sends; you read logs, Meta state and Redis with the read-only `scripts/` tools; evidence goes into the PRD's live test plan before a rule changes.
 

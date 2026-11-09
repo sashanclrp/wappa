@@ -1,0 +1,4 @@
+interface:
+  display_name: "Unslop writing"
+  short_description: "Revise existing prose for clear, natural language"
+  default_prompt: "Use $unslop to revise this draft."

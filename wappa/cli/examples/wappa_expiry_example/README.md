@@ -309,7 +309,7 @@ Look for these log messages:
 
 - [Expiry context architecture](https://github.com/sashanclrp/wappa/blob/main/wappa/core/expiry/ARCHITECTURE.md)
 - [Redis KEYSPACE Notifications](https://redis.io/docs/manual/keyspace-notifications/)
-- [SchedulingPlugin reference](https://github.com/sashanclrp/wappa/blob/main/wappa/core/plugins/README/SchedulingPlugin.md)
+- [SchedulingPlugin reference](https://github.com/sashanclrp/wappa/blob/main/docs/guides/plugins.md#scheduled-work)
 - [Cache factory pattern](https://github.com/sashanclrp/wappa/blob/main/wappa/persistence/cache_factory.py)
 
 ## 🙏 Credits
