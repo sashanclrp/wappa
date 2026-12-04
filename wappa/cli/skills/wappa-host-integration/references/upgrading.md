@@ -1,13 +1,14 @@
 ---
-checked_on: 2026-11-08
+checked_on: 2026-12-03
 checked_against: Wappa CHANGELOG.md (0.34.3) and docs/migration/v0.34.0-from-0.33.md, v0.34.1-from-0.34.0.md
-revision: 5
+revision: 6
 ---
 
 # Upgrading a Host to a new Wappa version
 
 ## Contents
 
+- Moving to 0.34.9
 - Moving to 0.34.8
 
 - Method
@@ -76,6 +77,10 @@ Use Inbox-qualified `UserIdentity` from `user.identity(inbox_ref)`, `profile.ide
 
 The 0.34.6 addendum adds typed MessagePart.content for actual per-part structure (persist only accepted parts), plus Redis expiry due indexing/recovery. Keep Host idempotent fences; recovered events retain the existing hook/source and add metadata.recovered, original scheduled_for and generation execution_id. Old armed keys lack due entries and must be re-armed for recovery. Cancellation/rebind update pending metadata too, without changing trigger key names. See the scheduled-tasks skill's expiry reference.
 
+
+## Moving to 0.34.9
+
+WhatsApp messages started from an organic post (referral source_type "post") or from an ad without a greeting are now delivered; 0.34.8 rejected them with HTTP 400. No Host code change is required. entry_referral.kind is POST with post_id for posts. On the native referral, only source_id and source_type are guaranteed: guard source_url, body, headline, media_type and welcome_message for None. is_ad_message and get_ad_context() report only ad referrals.
 
 ## Moving to 0.34.8
 

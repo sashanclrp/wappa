@@ -267,19 +267,27 @@ class WelcomeMessage(BaseModel):
 
 class AdReferral(BaseModel):
     """
-    Click-to-WhatsApp ad referral information.
+    Click-to-WhatsApp referral information.
 
-    Present when a user sends a message via a Click-to-WhatsApp ad.
+    Present when a user starts a chat from a Click-to-WhatsApp ad
+    (``source_type="ad"``) or an organic post (``source_type="post"``). Only
+    the source ID and type are always sent; Meta omits the creative fields and
+    the greeting when the ad or post has none.
     """
 
     model_config = ConfigDict(extra="allow", str_strip_whitespace=True)
 
-    source_url: str = Field(..., description="Click-to-WhatsApp ad URL")
-    source_id: str = Field(..., description="Click-to-WhatsApp ad ID")
-    source_type: Literal["ad"] = Field(..., description="Source type (always 'ad')")
-    body: str = Field(..., description="Ad primary text")
-    headline: str = Field(..., description="Ad headline")
-    media_type: Literal["image", "video"] = Field(..., description="Ad media type")
+    source_url: str | None = Field(None, description="Ad or post URL")
+    source_id: str = Field(..., description="Ad or post ID")
+    source_type: str = Field(
+        ...,
+        description="Entry point: 'ad' or 'post'; other values pass through",
+    )
+    body: str | None = Field(None, description="Ad or post primary text")
+    headline: str | None = Field(None, description="Ad or post headline")
+    media_type: str | None = Field(
+        None, description="Creative media type ('image' or 'video')"
+    )
 
     # Media URLs (conditionally present based on media_type)
     image_url: str | None = Field(None, description="Ad image URL (only for image ads)")
@@ -294,7 +302,14 @@ class AdReferral(BaseModel):
             "Click-to-WhatsApp ad click ID; omitted for WhatsApp Status ad placements"
         ),
     )
-    welcome_message: WelcomeMessage = Field(..., description="Ad greeting message")
+    welcome_message: WelcomeMessage | None = Field(
+        None, description="Ad greeting message, when the ad has one"
+    )
+
+    @property
+    def is_ad(self) -> bool:
+        """Whether the referral came from a paid ad rather than a post."""
+        return self.source_type == "ad"
 
     @field_validator("source_url", "image_url", "video_url", "thumbnail_url")
     @classmethod
@@ -310,9 +325,9 @@ class AdReferral(BaseModel):
     @field_validator("source_id")
     @classmethod
     def validate_source_id(cls, v: str) -> str:
-        """Validate the required ad ID is not empty."""
+        """Validate the required ad or post ID is not empty."""
         if not v.strip():
-            raise ValueError("Ad ID cannot be empty")
+            raise ValueError("Referral source ID cannot be empty")
         return v.strip()
 
     @field_validator("ctwa_clid")

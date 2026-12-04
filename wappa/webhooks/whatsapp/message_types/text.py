@@ -144,7 +144,7 @@ class WhatsAppTextMessage(WhatsAppMessageBase, BaseTextMessage):
     @property
     def is_ad_message(self) -> bool:
         """Check if this message came from a Click-to-WhatsApp ad."""
-        return self.referral is not None
+        return self.referral is not None and self.referral.is_ad
 
     @property
     def message_body(self) -> str:

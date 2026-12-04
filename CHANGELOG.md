@@ -5,6 +5,22 @@ All notable changes to Wappa will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.34.9] - 2026-12-03
+
+Deliver WhatsApp messages started from an organic post or from an ad without a greeting, instead of rejecting the webhook with HTTP 400.
+
+### Fixed
+
+- WhatsApp inbound `referral` accepts `source_type="post"` and an omitted `welcome_message`. In 0.34.8 these failed validation on every message type (text, image, video, audio, document, sticker, location, contact), the webhook answered 400 and the message never reached the Host. Such messages now arrive with `entry_referral.kind=POST` and `post_id`, or `AD` with `welcome_message_text=None`. Other `source_type` values pass through as `EntryPointKind.OTHER`.
+
+### Changed
+
+- On the native WhatsApp referral (`AdReferral`), only `source_id` and `source_type` are required; `source_url`, `body`, `headline`, `media_type` and `welcome_message` are optional because Meta omits them when the ad or post has none. `source_type` and `media_type` are open strings. A new `AdReferral.is_ad` property backs `is_ad_message`, `is_ad_image` and `get_ad_context()`, which now report only `source_type="ad"` referrals, so a post never reads as ad traffic. Payloads 0.34.8 accepted parse to the same values. Migration guide: not needed — the only newly accepted inputs were previously rejected, and no signature, key or configuration changes; Hosts reading native creative fields should guard `None`.
+
+### Documentation
+
+- Public contract and the shipped `wappa-host-integration` upgrade reference describe the referral shapes.
+
 ## [0.34.8] - 2026-11-08
 
 Keep Instagram sends working without rejected quote attempts; preserve the shared Messenger contract and expose dropped-quote evidence.

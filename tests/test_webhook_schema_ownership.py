@@ -14,6 +14,7 @@ from wappa.schemas.core.types import MessageType, PlatformType
 from wappa.webhooks.core.base_message import BaseMessage, BaseMessageContext
 from wappa.webhooks.core.webhook_interfaces import (
     CustomWebhook,
+    EntryPointKind,
     ErrorWebhook,
     InboundMessageWebhook,
     InboxBase,
@@ -172,6 +173,107 @@ async def test_whatsapp_status_ad_referral_accepts_missing_click_id() -> None:
     assert webhook.message.get_ad_context() == ("status-ad-123", None)
     assert webhook.entry_referral is not None
     assert webhook.entry_referral.click_id is None
+
+
+_POST_REFERRAL = {
+    "source_url": "https://www.facebook.com/organic-post",
+    "source_id": "post-123",
+    "source_type": "post",
+    "body": "Nueva colección",
+    "headline": "Clorox",
+    "media_type": "image",
+    "image_url": "https://example.com/post.jpg",
+}
+
+_REFERRAL_MESSAGE_BODIES: dict[str, dict[str, Any]] = {
+    "text": {"text": {"body": "Hola"}},
+    "image": {
+        "image": {"id": "1234567890123", "mime_type": "image/jpeg", "sha256": "abc"}
+    },
+    "location": {"location": {"latitude": 4.6, "longitude": -74.1}},
+    "sticker": {
+        "sticker": {
+            "id": "9876543210987",
+            "mime_type": "image/webp",
+            "sha256": "abc",
+            "animated": False,
+        }
+    },
+}
+
+
+async def _translate_referral_message(
+    message_type: str, referral: dict[str, Any]
+) -> InboundMessageWebhook:
+    webhook = await WhatsAppWebhookProcessor().translate(
+        _payload(
+            "messages",
+            {
+                "messaging_product": "whatsapp",
+                "metadata": _metadata(),
+                "contacts": [{"profile": {"name": "Ana"}, "wa_id": "573168227670"}],
+                "messages": [
+                    {
+                        "from": "573168227670",
+                        "id": f"wamid.referral-{message_type}-001",
+                        "timestamp": "1776696189",
+                        "type": message_type,
+                        **_REFERRAL_MESSAGE_BODIES[message_type],
+                        "referral": referral,
+                    }
+                ],
+            },
+        ),
+        inbox_id=INBOX_ID,
+    )
+    assert isinstance(webhook, InboundMessageWebhook)
+    return webhook
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("message_type", sorted(_REFERRAL_MESSAGE_BODIES))
+async def test_whatsapp_post_referral_without_greeting_reaches_host_as_post(
+    message_type: str,
+) -> None:
+    webhook = await _translate_referral_message(message_type, _POST_REFERRAL)
+
+    referral = webhook.message.referral  # type: ignore[attr-defined]  # WhatsApp message types carry referral
+    assert referral.source_type == "post"
+    assert referral.welcome_message is None
+    assert not referral.is_ad
+    assert webhook.message.get_ad_context() == (None, None)  # type: ignore[attr-defined]  # WhatsApp message types carry ad context
+    assert webhook.entry_referral is not None
+    assert webhook.entry_referral.kind is EntryPointKind.POST
+    assert webhook.entry_referral.post_id == "post-123"
+    assert webhook.entry_referral.ad_id is None
+    assert webhook.entry_referral.welcome_message_text is None
+
+
+@pytest.mark.asyncio
+async def test_whatsapp_ad_referral_without_greeting_keeps_ad_context() -> None:
+    referral = {**_POST_REFERRAL, "source_type": "ad", "source_id": "ad-123"}
+    referral["ctwa_clid"] = "click-1"
+
+    webhook = await _translate_referral_message("text", referral)
+
+    assert isinstance(webhook.message, WhatsAppTextMessage)
+    assert webhook.message.is_ad_message
+    assert webhook.message.get_ad_context() == ("ad-123", "click-1")
+    assert webhook.entry_referral is not None
+    assert webhook.entry_referral.kind is EntryPointKind.AD
+    assert webhook.entry_referral.welcome_message_text is None
+
+
+@pytest.mark.asyncio
+async def test_whatsapp_referral_with_only_source_id_and_type_is_accepted() -> None:
+    webhook = await _translate_referral_message(
+        "text", {"source_id": "post-9", "source_type": "post"}
+    )
+
+    assert webhook.entry_referral is not None
+    assert webhook.entry_referral.kind is EntryPointKind.POST
+    assert webhook.entry_referral.post_id == "post-9"
+    assert webhook.entry_referral.headline is None
 
 
 @pytest.mark.asyncio

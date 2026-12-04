@@ -162,7 +162,7 @@ class WhatsAppImageMessage(WhatsAppMessageBase, BaseImageMessage):
     @property
     def is_ad_image(self) -> bool:
         """Check if this image came from a Click-to-WhatsApp ad."""
-        return self.referral is not None
+        return self.referral is not None and self.referral.is_ad
 
     @property
     def has_caption(self) -> bool:
