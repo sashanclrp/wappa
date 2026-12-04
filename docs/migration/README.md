@@ -8,6 +8,7 @@ Migration guides live in `docs/migration/`, relative to the Wappa repository roo
 
 | Target release | Upgrade from / affected integration | Guide |
 | --- | --- | --- |
+| 0.34.10 | 0.34.9; native WhatsApp referral schema rename | [0.34.10.md](0.34.10.md) |
 | 0.34.8 | 0.34.7; Instagram quoting and result evidence | [0.34.8.md](0.34.8.md) |
 | 0.34.7 | 0.34.6, or legacy expiry timers; recovery index cutover and retention | [0.34.7.md](0.34.7.md) |
 | 0.34.6 | Earlier 0.34; uniform message serialization and expiry recovery | [0.34.6.md](0.34.6.md) |

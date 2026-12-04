@@ -15,8 +15,8 @@ from wappa.schemas.core.types import (
 )
 from wappa.webhooks.core.base_message import BaseAudioMessage, BaseMessageContext
 from wappa.webhooks.whatsapp.models.base import (
-    AdReferral,
     MessageContext,
+    WhatsAppReferral,
 )
 
 from ._base import WhatsAppMessageBase
@@ -83,8 +83,8 @@ class WhatsAppAudioMessage(WhatsAppMessageBase, BaseAudioMessage):
     context: MessageContext | None = Field(
         None, description="Context for forwards (audio messages don't support replies)"
     )
-    referral: AdReferral | None = Field(
-        None, description="Click-to-WhatsApp ad referral information"
+    referral: WhatsAppReferral | None = Field(
+        None, description="Click-to-WhatsApp referral (ad or organic post)"
     )
 
     @property

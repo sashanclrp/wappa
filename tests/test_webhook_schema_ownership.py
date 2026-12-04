@@ -23,6 +23,8 @@ from wappa.webhooks.core.webhook_interfaces import (
     UserBase,
 )
 from wappa.webhooks.whatsapp.message_types.text import WhatsAppTextMessage
+from wappa.webhooks.whatsapp.models import base as whatsapp_base_models
+from wappa.webhooks.whatsapp.models.base import WhatsAppReferral
 from wappa.webhooks.whatsapp.processor import WhatsAppWebhookProcessor
 
 # The routed Inbox the runtime passes to translate().
@@ -238,6 +240,7 @@ async def test_whatsapp_post_referral_without_greeting_reaches_host_as_post(
     webhook = await _translate_referral_message(message_type, _POST_REFERRAL)
 
     referral = webhook.message.referral  # type: ignore[attr-defined]  # WhatsApp message types carry referral
+    assert isinstance(referral, WhatsAppReferral)
     assert referral.source_type == "post"
     assert referral.welcome_message is None
     assert not referral.is_ad
@@ -274,6 +277,10 @@ async def test_whatsapp_referral_with_only_source_id_and_type_is_accepted() -> N
     assert webhook.entry_referral.kind is EntryPointKind.POST
     assert webhook.entry_referral.post_id == "post-9"
     assert webhook.entry_referral.headline is None
+
+
+def test_whatsapp_referral_schema_has_no_ad_only_name() -> None:
+    assert not hasattr(whatsapp_base_models, "AdReferral")
 
 
 @pytest.mark.asyncio

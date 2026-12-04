@@ -5,6 +5,18 @@ All notable changes to Wappa will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.34.10] - 2026-12-03
+
+Rename the native WhatsApp referral schema to match what it carries: ads and organic posts.
+
+### Changed
+
+- **Breaking:** `AdReferral` (`wappa.webhooks.whatsapp.models.base`) is renamed `WhatsAppReferral`, matching `InstagramReferral`. No alias is kept; importing `AdReferral` raises `ImportError`. Fields, validation, `is_ad`, `is_ad_message`, `get_ad_context()` and `entry_referral` are unchanged from 0.34.9. Hosts that only read `entry_referral` or `message.referral` attributes are unaffected; see [the migration guide](docs/migration/0.34.10.md).
+
+### Documentation
+
+- The public contract names `WhatsAppReferral` and drops a stale mention of the removed `AdReferralBase`; the shipped `wappa-host-integration` upgrade reference covers the rename.
+
 ## [0.34.9] - 2026-12-03
 
 Deliver WhatsApp messages started from an organic post or from an ad without a greeting, instead of rejecting the webhook with HTTP 400.

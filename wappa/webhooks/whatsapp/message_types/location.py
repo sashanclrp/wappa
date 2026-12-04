@@ -15,8 +15,8 @@ from wappa.schemas.core.types import (
 )
 from wappa.webhooks.core.base_message import BaseLocationMessage, BaseMessageContext
 from wappa.webhooks.whatsapp.models.base import (
-    AdReferral,
     MessageContext,
+    WhatsAppReferral,
 )
 
 from ._base import WhatsAppMessageBase
@@ -116,8 +116,8 @@ class WhatsAppLocationMessage(WhatsAppMessageBase, BaseLocationMessage):
         None,
         description="Context for forwards (locations don't support replies typically)",
     )
-    referral: AdReferral | None = Field(
-        None, description="Click-to-WhatsApp ad referral information"
+    referral: WhatsAppReferral | None = Field(
+        None, description="Click-to-WhatsApp referral (ad or organic post)"
     )
 
     @property

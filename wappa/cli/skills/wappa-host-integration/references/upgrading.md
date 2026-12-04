@@ -1,13 +1,14 @@
 ---
 checked_on: 2026-12-03
 checked_against: Wappa CHANGELOG.md (0.34.3) and docs/migration/v0.34.0-from-0.33.md, v0.34.1-from-0.34.0.md
-revision: 6
+revision: 7
 ---
 
 # Upgrading a Host to a new Wappa version
 
 ## Contents
 
+- Moving to 0.34.10
 - Moving to 0.34.9
 - Moving to 0.34.8
 
@@ -77,6 +78,10 @@ Use Inbox-qualified `UserIdentity` from `user.identity(inbox_ref)`, `profile.ide
 
 The 0.34.6 addendum adds typed MessagePart.content for actual per-part structure (persist only accepted parts), plus Redis expiry due indexing/recovery. Keep Host idempotent fences; recovered events retain the existing hook/source and add metadata.recovered, original scheduled_for and generation execution_id. Old armed keys lack due entries and must be re-armed for recovery. Cancellation/rebind update pending metadata too, without changing trigger key names. See the scheduled-tasks skill's expiry reference.
 
+
+## Moving to 0.34.10
+
+The native WhatsApp referral schema AdReferral is renamed WhatsAppReferral, with no alias: replace every import from wappa.webhooks.whatsapp.models.base and every annotation. Fields and behavior are unchanged from 0.34.9. Hosts that only read webhook.entry_referral or message.referral attributes need no change. See repository docs/migration/0.34.10.md.
 
 ## Moving to 0.34.9
 

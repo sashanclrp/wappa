@@ -265,7 +265,7 @@ class WelcomeMessage(BaseModel):
     text: str = Field(..., description="Ad greeting text")
 
 
-class AdReferral(BaseModel):
+class WhatsAppReferral(BaseModel):
     """
     Click-to-WhatsApp referral information.
 
