@@ -4,6 +4,21 @@ This file tracks Wappa surfaces that host applications may import, call, configu
 
 A breaking change is a clean cut: no aliases, re-exports, or compatibility shims, and `CHANGELOG.md` lists every break.
 
+## Lifespan dependencies (0.35)
+
+Wappa requires `fastapi>=0.166,<0.167`. Every app `Wappa` or `WappaBuilder` builds starts its runtime as a FastAPI lifespan dependency (ADR-0027):
+
+- `wappa_runtime` (`from wappa.lifespan import ...`) is the root lifespan dependency. It runs every startup hook in priority order and yields the started `FastAPI` app. `WappaAppDep` is `Annotated[FastAPI, Depends(wappa_runtime, scope="lifespan")]`.
+- Typed resource dependencies resolve after it: `SchedulingDep` (`Scheduling`), `OutboundRuntimeDep` (`OutboundRuntime`), `PostgresSessionManagerDep` (`PostgresSessionManager`, needs `PostgresDatabasePlugin`), `RedisManagerDep` (`type[RedisManager]`, needs `RedisPlugin` or `cache="redis"`), `SSEEventHubDep` (`SSEHub`, needs `SSEEventsPlugin`), `MetaApplicationConfigDep` (`MetaApplicationConfig`). Each is the same object the runtime holds on `app.state` or returns from `from_app(app)`. One whose plugin is missing fails startup with a `RuntimeError` naming the plugin.
+- Use them in routes, or as sub-dependencies of a Host lifespan dependency: `def payments(db: PostgresSessionManagerDep) -> Iterator[Payments]`. A Host lifespan dependency that names a Wappa resource opens after every startup hook and closes after the Drain Stage and before the Release Stage. One that names none has no order relative to the runtime, but it also stays open through the Drain Stage.
+- Shutdown hooks with priority ≥ `DRAIN_STAGE_MIN_PRIORITY` (70) form the Drain Stage, run before any Host lifespan dependency closes. Lower priorities form the Release Stage, run after. A Host shutdown hook that closes a resource handlers use registers below 70.
+- `wappa_runtime` attaches to no route. A route that declares no lifespan dependency answers even when the lifespan never ran; a route that declares one needs a started lifespan (`with TestClient(app)`), and FastAPI raises `DependencyScopeError` otherwise.
+- Tests override the runtime or any resource with `app.dependency_overrides[...]`, set before the lifespan starts.
+- Entering `app.router.lifespan_context(app)` directly (a worker process) runs the same runtime and stages.
+- `WappaBuilder.configure(lifespan=...)` and `Wappa(config={"lifespan": ...})` raise `ValueError`: Wappa owns `lifespan=`.
+- Lifespan dependency values reach requests only. Event handlers, Scheduled Tasks and external events do not receive them; the Host hands such a resource to its handler.
+- `add_startup_hook` and `add_shutdown_hook` keep their signatures and priority order; they run inside the runtime.
+
 ## Uniform Platform representations (0.34.6)
 
 The generic `InboxRef(platform=..., inbox_id=...)` and `PlatformAccountRef(platform=..., platform_account_id=...)` constructors are canonical for every Platform. Shortcuts are symmetrical: `.whatsapp(...)` and `.instagram(account_id)` exist on both values. Identity reconciliation remains Host-owned.
@@ -1217,6 +1232,11 @@ Platform Account (WABA), not a User. Consumers handle them in `process_system_we
 ### Middleware (`from wappa.api.middleware import ...`)
 
 - `RequestIdMiddleware`, `DEFAULT_REQUEST_ID_HEADER`
+
+### Lifespan (`from wappa.lifespan import ...`)
+
+- `wappa_runtime`, `WappaAppDep`, `DRAIN_STAGE_MIN_PRIORITY`
+- `SchedulingDep`, `OutboundRuntimeDep`, `PostgresSessionManagerDep`, `RedisManagerDep`, `SSEEventHubDep`, `MetaApplicationConfigDep`
 
 ### Scheduling (`from wappa.scheduling import ...`)
 

@@ -209,7 +209,10 @@ This is the ubiquitous language shared across all Wappa bounded contexts. Terms 
 | `get_session()` | Returns the authenticated `httpx.AsyncClient` for platform API calls (Meta Graph API). Carries Bearer token. Raises `RuntimeDrainingError` during shutdown. |
 | `get_media_download_client()` | Returns the pooled unauthenticated `httpx.AsyncClient` for downloading public/third-party media. Never carries auth headers. Lazily created on first access. |
 | **BackgroundWorkTracker** | Tracks all fire-and-forget `asyncio.Task` instances created by framework code (event dispatch, SSE flush, expiry handlers). Rejects new work during drain; awaits in-flight tasks with bounded timeout during shutdown. |
-| **Three-Phase Shutdown** | Priority 90: mark draining (reject new work). Priority 70: drain tracked background tasks. Priority 10: stop memory cleanup, close HTTP clients, clear app state. |
+| **Three-Phase Shutdown** | Priority 90: mark draining (reject new work). Priority 70: drain tracked background tasks. Priority 10: stop memory cleanup, close HTTP clients, clear app state. Since 0.35 the phases split into the Drain Stage and the Release Stage around the Host's lifespan dependencies. |
+| **Runtime Lifespan Dependency** | `wappa_runtime` (`from wappa.lifespan import ...`): the root FastAPI lifespan dependency of every app Wappa builds. It runs every startup hook, yields the started app (`WappaAppDep`), and runs the Release Stage when it closes. Host lifespan dependencies that need a Wappa resource depend on it, directly or through a typed resource dependency (`SchedulingDep`, `OutboundRuntimeDep`, `PostgresSessionManagerDep`, `RedisManagerDep`, `SSEEventHubDep`, `MetaApplicationConfigDep`), so FastAPI starts them after Wappa. |
+| **Drain Stage** | Shutdown hooks with priority at or above `DRAIN_STAGE_MIN_PRIORITY` (70). They run in the app's `lifespan=` context, before any Host lifespan dependency closes, so in-flight handlers finish while Host resources are open. |
+| **Release Stage** | Shutdown hooks below priority 70 (databases, SSE, Redis, the HTTP session). They run when `wappa_runtime` closes, after every Host lifespan dependency has closed. |
 
 ## Anti-Language (Do NOT Use)
 

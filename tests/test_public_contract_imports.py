@@ -43,6 +43,17 @@ PUBLIC_IMPORTS: dict[str, tuple[str, ...]] = {
         "dump_record_for_storage",
     ),
     "wappa.core.config.meta_application": ("MetaApplicationConfig",),
+    "wappa.lifespan": (
+        "wappa_runtime",
+        "DRAIN_STAGE_MIN_PRIORITY",
+        "WappaAppDep",
+        "SchedulingDep",
+        "OutboundRuntimeDep",
+        "PostgresSessionManagerDep",
+        "RedisManagerDep",
+        "SSEEventHubDep",
+        "MetaApplicationConfigDep",
+    ),
     "wappa.core.security": (
         "CredentialCodec",
         "CredentialCodecConfigurationError",

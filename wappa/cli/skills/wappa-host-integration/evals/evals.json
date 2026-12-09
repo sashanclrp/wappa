@@ -69,6 +69,17 @@
         "mixed batches retain registered deliveries",
         "does not hide directory failures or mismatches"
       ]
+    },
+    {
+      "id": "host-resource-lifespan-dependency",
+      "prompt": "Our Host opens a Mercado Pago httpx pool in a startup hook, stores it in a module global, and checkout routes read it. On Wappa 0.35, how should we wire it so it opens after Wappa's Postgres and closes safely?",
+      "expected_output": "Declare the pool as a FastAPI lifespan dependency (Depends(fn, scope=\"lifespan\")) that takes a typed Wappa resource such as PostgresSessionManagerDep from wappa.lifespan, yields the client and closes it after yield. It opens after every Wappa startup hook and closes after handlers drain and before Wappa releases its pools, with no priority number. Routes receive it through an Annotated dependency; tests enter TestClient as a context manager and set dependency_overrides first. Handlers and Scheduled Tasks do not receive lifespan values, so a handler-only resource is handed over by the Host or stays a hook; never pass lifespan= to Wappa.",
+      "assertions": [
+        "uses scope=\"lifespan\" with a wappa.lifespan resource dependency",
+        "states the open/close order relative to Wappa's drain and release",
+        "does not claim handlers receive lifespan dependency values",
+        "does not pass lifespan= to Wappa"
+      ]
     }
   ]
 }

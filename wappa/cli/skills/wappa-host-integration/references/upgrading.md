@@ -1,13 +1,14 @@
 ---
-checked_on: 2026-12-03
-checked_against: Wappa CHANGELOG.md (0.34.3) and docs/migration/v0.34.0-from-0.33.md, v0.34.1-from-0.34.0.md
-revision: 7
+checked_on: 2026-12-09
+checked_against: Wappa CHANGELOG.md (0.35.0) and docs/migration/0.35.0.md, v0.34.0-from-0.33.md, v0.34.1-from-0.34.0.md
+revision: 8
 ---
 
 # Upgrading a Host to a new Wappa version
 
 ## Contents
 
+- Moving to 0.35.0
 - Moving to 0.34.10
 - Moving to 0.34.9
 - Moving to 0.34.8
@@ -78,6 +79,10 @@ Use Inbox-qualified `UserIdentity` from `user.identity(inbox_ref)`, `profile.ide
 
 The 0.34.6 addendum adds typed MessagePart.content for actual per-part structure (persist only accepted parts), plus Redis expiry due indexing/recovery. Keep Host idempotent fences; recovered events retain the existing hook/source and add metadata.recovered, original scheduled_for and generation execution_id. Old armed keys lack due entries and must be re-armed for recovery. Cancellation/rebind update pending metadata too, without changing trigger key names. See the scheduled-tasks skill's expiry reference.
 
+
+## Moving to 0.35.0
+
+Set `fastapi>=0.166.0,<0.167.0` next to `wappa==0.35.0` and relock: Wappa now needs FastAPI 0.166 (Starlette 1.10). Remove any `lifespan=` passed to `Wappa(config=...)` or `configure()`; it raises `ValueError`, so move that code into a lifespan dependency (route-only resources) or a startup/shutdown hook pair (shutdown below 70 when handlers use it). Hooks keep their order, and a worker entering `app.router.lifespan_context(app)` is unchanged. Optional: replace `request.app.state.<resource>` in routes with the typed dependencies from `wappa.lifespan`, and declare route-only Host resources as lifespan dependencies on them (see `plugins.md`, Lifespan dependencies). See repository docs/migration/0.35.0.md.
 
 ## Moving to 0.34.10
 

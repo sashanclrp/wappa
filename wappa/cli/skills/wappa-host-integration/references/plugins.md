@@ -4,6 +4,7 @@
 
 - How an app is assembled
 - Startup order
+- Lifespan dependencies
 - Auth
 - CORS
 - Rate limiting
@@ -27,7 +28,40 @@ Every plugin import is `from wappa.core.plugins import ...` (`SchedulingPlugin` 
 
 ## Startup order
 
-Startup hooks run from low to high priority, shutdown in reverse, and a failing startup hook stops the app. Built-in priorities: core 10, Redis 20, Redis Pub/Sub 22, SSE 24, Postgres 25, Webhook, Cron and RateLimit 30, Host hooks 50 by default, Redis expiry/recovery 95. A Host hook that needs Redis or the database registers at 50 or later. Don't add `RedisPlugin` yourself when `cache="redis"`: it is already there, and a second one runs twice.
+Startup hooks run from low to high priority, shutdown in reverse, and a failing startup hook stops the app. Built-in priorities: core 10, Redis 20, Redis Pub/Sub 22, SSE 24, Postgres 25, Webhook, Cron and RateLimit 30, Host hooks 50 by default, Redis expiry/recovery 95. A Host hook that needs Redis or the database registers at 50 or later. All hooks run inside `wappa_runtime`; shutdown hooks at 70 and above run before Host lifespan dependencies close, the rest after. Don't add `RedisPlugin` yourself when `cache="redis"`: it is already there, and a second one runs twice.
+
+## Lifespan dependencies
+
+Since 0.35 the runtime is FastAPI's root lifespan dependency, `wappa_runtime`. Declare a Host resource that routes use (a payment client, a CRM pool, a model) as a lifespan dependency on a typed Wappa resource instead of a startup hook plus `app.state`:
+
+```python
+from collections.abc import AsyncIterator
+from typing import Annotated
+
+from fastapi import APIRouter, Depends
+
+from wappa.lifespan import PostgresSessionManagerDep
+
+
+async def payments(db: PostgresSessionManagerDep) -> AsyncIterator[PaymentsClient]:
+    async with PaymentsClient.open(session_factory=db.get_session) as client:  # your client
+        yield client
+
+
+PaymentsDep = Annotated[PaymentsClient, Depends(payments, scope="lifespan")]
+router = APIRouter()
+
+
+@router.post("/checkout")
+async def checkout(client: PaymentsDep) -> dict: ...
+```
+
+- `from wappa.lifespan import ...` gives `WappaAppDep` (the started app), `SchedulingDep`, `OutboundRuntimeDep`, `PostgresSessionManagerDep`, `RedisManagerDep`, `SSEEventHubDep`, `MetaApplicationConfigDep`. A missing plugin fails startup naming it.
+- A dependency that names a Wappa resource opens after every startup hook, and closes after handlers drain (shutdown priorities 70 and up) and before Wappa closes its pools. No priority number.
+- It opens only when a route or another lifespan dependency names it, and its value reaches requests only. Event handlers and Scheduled Tasks don't receive it: hand the resource to your handler yourself, or keep a startup hook.
+- Work producers that must stop before the drain (a scheduler engine, a queue consumer) stay shutdown hooks at priority above 90.
+- A route that names a lifespan dependency needs a started lifespan: test it inside `with TestClient(app) as client:`, and set `app.dependency_overrides[payments] = fake` before entering. Routes that name none still work without it.
+- Don't pass `lifespan=` to `Wappa(config=...)` or `configure()`; Wappa owns it and raises `ValueError`.
 
 ## Auth
 

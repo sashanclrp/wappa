@@ -5,6 +5,26 @@ All notable changes to Wappa will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.35.0] - 2026-12-09
+
+Start Wappa's runtime as a FastAPI 0.166 lifespan dependency, so Host resources can declare that they need Wappa's Scheduling, Postgres, Redis or SSE hub and FastAPI opens and closes them in the right order. See [the migration guide](docs/migration/0.35.0.md).
+
+### Added
+
+- `wappa.lifespan`: `wappa_runtime`, the root lifespan dependency of every app `Wappa` or `WappaBuilder` builds, and typed lifespan dependencies for the resources a started runtime holds: `WappaAppDep`, `SchedulingDep`, `OutboundRuntimeDep`, `PostgresSessionManagerDep`, `RedisManagerDep`, `SSEEventHubDep`, `MetaApplicationConfigDep`. Use them in routes, or as sub-dependencies of a Host's own `Depends(..., scope="lifespan")` resource: that resource opens after every startup hook, stays open while handlers drain, and closes before Wappa releases its pools, with no priority number. A resource whose plugin is missing fails startup with a `RuntimeError` naming the plugin.
+- `DRAIN_STAGE_MIN_PRIORITY` (70): shutdown hooks at or above it form the Drain Stage, which runs before Host lifespan dependencies close; lower ones form the Release Stage, which runs after.
+
+### Changed
+
+- **Breaking:** Wappa requires `fastapi>=0.166.0,<0.167.0` (was `>=0.162.0,<0.163.0`), which brings Starlette 1.10. Hosts that pin FastAPI, including Symphonai, must move the pin.
+- **Breaking:** `WappaBuilder.configure(lifespan=...)` and `Wappa(config={"lifespan": ...})` raise `ValueError` at build. Before, the override silently replaced Wappa's lifespan and no startup hook ran.
+- Startup and shutdown hooks run inside `wappa_runtime` and the app's `lifespan=` context instead of one `lifespan=` context manager. Hook signatures, priorities and their relative order are unchanged; a Host with no lifespan dependencies sees the same order, a failed startup still runs every shutdown hook, and entering `app.router.lifespan_context(app)` directly (a worker) runs the same runtime. `wappa_runtime` attaches to no route, so routes that declare no lifespan dependency still answer when the lifespan never ran.
+
+### Documentation
+
+- ADR-0027 records the runtime as a lifespan dependency and the two-stage shutdown; `CONTEXT.md` defines Runtime Lifespan Dependency, Drain Stage and Release Stage; the public contract, plugin architecture and plugins guide describe the lifecycle.
+- Shipped skills: `wappa-host-integration` teaches lifespan dependencies (and when to keep hooks: work producers, handler-only resources) and its 0.35.0 upgrade steps; `wappa-scheduled-tasks` explains why a scheduler engine stays a shutdown hook.
+
 ## [0.34.10] - 2026-12-03
 
 Rename the native WhatsApp referral schema to match what it carries: ads and organic posts.

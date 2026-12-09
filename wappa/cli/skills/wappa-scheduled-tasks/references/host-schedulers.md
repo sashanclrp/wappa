@@ -59,7 +59,7 @@ async def run_job(
 
 ## APScheduler
 
-Start the engine after Wappa's capabilities exist: Wappa's own startup hooks use priorities up to 30, and lower numbers run first. Stop it before they close: higher shutdown priority runs first. Hooks receive the FastAPI app:
+Start the engine after Wappa's capabilities exist: Wappa's own startup hooks use priorities up to 30, and lower numbers run first. Stop it before they close: higher shutdown priority runs first. Hooks receive the FastAPI app. Keep the engine a hook, not a `wappa.lifespan` dependency: a lifespan dependency closes after Wappa drains, and the engine must stop producing work before that:
 
 ```python
 from apscheduler import AsyncScheduler

@@ -5,11 +5,10 @@ This module provides the WappaBuilder class that enables users to create
 highly customized FastAPI applications using a plugin-based architecture.
 """
 
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, cast
 
-from fastapi import FastAPI
+from fastapi import APIRouter, Depends, FastAPI
 
 from ...domain.inbox.ports import IInboxDirectorySource
 from ...domain.inbox.routing import InboxRoutingMode
@@ -24,6 +23,12 @@ from ..messaging.pipeline import MiddlewareEntry
 from ._registration import _BuilderRegistrationMixin
 from .app_state import install_app_state
 from .lifespan import run_shutdown_hooks, run_startup_hooks
+from .runtime_lifespan import (
+    RuntimeHooks,
+    bind_runtime_lifespan,
+    drain_lifespan,
+    wappa_runtime,
+)
 
 if TYPE_CHECKING:
     from .plugin import WappaPlugin
@@ -212,11 +217,14 @@ class WappaBuilder(_BuilderRegistrationMixin):
 
         This method follows the exact pattern you specified:
         1. Configure plugins (sync setup only)
-        2. Create FastAPI app with lifespan and config
+        2. Create FastAPI app; the runtime is its root lifespan dependency
         3. Add all middleware via app.add_middleware()
         4. Include all routers via app.include_router()
 
-        Only async operations happen in the lifespan (startup/shutdown hooks).
+        Only async operations happen in the lifespan (startup/shutdown hooks):
+        startup hooks run in ``wappa_runtime`` before any Host lifespan
+        dependency, and shutdown drains before Host lifespan dependencies
+        close, then releases after them (see ``runtime_lifespan``).
 
         Returns:
             FastAPI application with properly configured plugins
@@ -236,35 +244,30 @@ class WappaBuilder(_BuilderRegistrationMixin):
                 f"{len(self.shutdown_hooks)} shutdown hooks"
             )
 
-        # Create unified lifespan (only for async startup/shutdown hooks)
-
-        @asynccontextmanager
-        async def unified_lifespan(app: FastAPI) -> AsyncIterator[None]:
-            try:
-                # Startup phase - execute async startup hooks only
-                logger.debug("🚀 Starting unified lifespan startup phase...")
-                await self._execute_all_startup_hooks(app)
-                logger.info("✅ All startup hooks completed successfully")
-                yield
-            except Exception as e:
-                logger.error(f"❌ Error during startup phase: {e}", exc_info=True)
-                raise
-            finally:
-                # Shutdown phase - execute async shutdown hooks
-                logger.debug("🛑 Starting unified lifespan shutdown phase...")
-                await self._execute_all_shutdown_hooks(app)
-                logger.info("✅ All shutdown hooks completed")
-
-        # Step 2: Create FastAPI app with lifespan and config
+        # Step 2: Create the FastAPI app. The runtime starts as the root
+        # lifespan dependency and drains in ``lifespan=`` (runtime_lifespan).
+        if "lifespan" in self.config_overrides:
+            raise ValueError(
+                "WappaBuilder owns the FastAPI lifespan; declare resources as "
+                'lifespan dependencies (Depends(..., scope="lifespan")) or '
+                "startup/shutdown hooks instead of passing lifespan="
+            )
+        hooks = RuntimeHooks(self.startup_hooks, self.shutdown_hooks)
         default_config: dict[str, Any] = {
             "title": "Wappa Application",
             "description": "WhatsApp Business application built with Wappa framework",
             "version": "1.0.0",
-            "lifespan": unified_lifespan,
         }
         default_config.update(self.config_overrides)
+        default_config["lifespan"] = drain_lifespan(hooks)
 
         app = FastAPI(**default_config)
+        bind_runtime_lifespan(app, hooks)
+        # A route-less router makes ``wappa_runtime`` a lifespan root without
+        # attaching it to routes, so a request never requires the lifespan.
+        app.include_router(
+            APIRouter(), dependencies=[Depends(wappa_runtime, scope="lifespan")]
+        )
         logger.debug(f"Created FastAPI app: {default_config['title']}")
 
         install_app_state(app, self)

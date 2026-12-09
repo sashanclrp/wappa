@@ -1,10 +1,12 @@
 # Runtime lifecycle: HTTP client ownership and graceful drain
 
-Accepted, 2026-11-06. Consolidates the HTTP client lifecycle decision (2026-05-26, amended 2026-08-03) and the graceful shutdown decision (2026-05-27). This ADR states the whole current decision; the earlier ADRs it absorbed were deleted.
+Accepted, 2026-11-06; amended 2026-12-09 (0.35.0, the runtime as a FastAPI lifespan dependency). Consolidates the HTTP client lifecycle decision (2026-05-26, amended 2026-08-03) and the graceful shutdown decision (2026-05-27). This ADR states the whole current decision; the earlier ADRs it absorbed were deleted.
 
 ## Context
 
 Wappa creates lifespan-scoped HTTP clients at startup. Earlier, a raw client published through application state let consumers and cached Messengers outlive their ownership boundary, and Hosts detected closed sessions and rebound Wappa's internal transport themselves. Wappa also uses clients with different credential boundaries: one global client would send the Meta bearer token to arbitrary media URLs. Shutdown closed the HTTP session before background producers had drained, and fire-and-forget tasks were untracked.
+
+FastAPI 0.166 added lifespan dependencies (`Depends(fn, scope="lifespan")`): resources that open at startup, are shared by every request and close at shutdown, ordered by what depends on what. FastAPI runs them outside the app's `lifespan=` context, so they open before it and close after it, and they cannot receive the app. Hosts had been ordering their own resources against Wappa's with startup-hook priorities and reading them back from untyped `app.state`.
 
 ## Decision
 
@@ -22,12 +24,17 @@ Wappa creates lifespan-scoped HTTP clients at startup. Earlier, a raw client pub
 4. **Shutdown drains before it closes.** Hooks run highest priority first: 90 marks the runtime draining (no new background work or Messenger construction); 85 stops the cron scheduler (15 s bounded drain); 80 cancels the expiry listener and clears AppContext; 70 drains every remaining tracked task (30 s, then cancels stragglers); 25 and below close database, SSE and Redis; 10 closes the HTTP session and cleans up app state.
 5. **Framework background work is tracked.** `BackgroundWorkTracker` replaces untracked `asyncio.create_task()` in framework code: it registers tasks, removes them on completion, rejects new work after `begin_drain()` and offers `drain(timeout)`.
 6. **`engine.dispose(close=False)`** is the database shutdown: waiting for remote TCP graceful closes has no useful outcome, and the drain guarantees no active operations.
+7. **The runtime is the root lifespan dependency (0.35).** `WappaBuilder.build()` registers `wappa_runtime` as a lifespan dependency through a route-less included router, so it is a lifespan root without attaching to any route: a request to a route that declares no lifespan dependency still works when the lifespan never ran (a `TestClient` without `with`). `wappa_runtime` runs every startup hook and yields the started app. Typed resource dependencies (`WappaAppDep`, `SchedulingDep`, `OutboundRuntimeDep`, `PostgresSessionManagerDep`, `RedisManagerDep`, `SSEEventHubDep`, `MetaApplicationConfigDep`, from `wappa.lifespan`) depend on it, so a Host lifespan dependency that names one starts after Wappa. A missing plugin fails startup with a `RuntimeError` naming it. A lifespan dependency cannot receive the app, so the builder wraps `app.router.lifespan_context` and hands the app over through a context variable set only while the lifespan starts; entering that context directly (a worker process) runs the same runtime.
+8. **Shutdown has two stages around Host lifespan dependencies.** Hooks with priority ≥ `DRAIN_STAGE_MIN_PRIORITY` (70) form the Drain Stage and run in the app's `lifespan=`, which FastAPI nests inside the lifespan dependencies, so they finish before any Host lifespan dependency closes. The remaining hooks form the Release Stage and run when `wappa_runtime` closes, after every Host lifespan dependency. If startup fails, `wappa_runtime` runs both stages. `WappaBuilder` owns `lifespan=` and refuses a `lifespan` override.
 
 ## Consequences
 
 - In-flight background work completes or times out before resources close; work submitted after shutdown begins fails loudly.
 - `HTTPSessionClosedError` and `RuntimeDrainingError` are errors callers may meet after shutdown begins; silent failure would be worse.
 - `app.state.session_lifecycle` exposes the lifecycle owner to Wappa composition paths; raw client aliases are not public contract.
+- A Host resource declared as a lifespan dependency on a Wappa resource opens after Wappa, stays open while handlers drain, and closes before Wappa releases its pools, with no priority number. Startup hooks remain the plugin engine and stay supported for Hosts; they keep their priority order inside the runtime.
+- Wappa's own routes keep reading `app.state`, because a lifespan dependency on a route makes that route need a started lifespan.
+- Lifespan dependency values reach requests only. Event handlers, Scheduled Tasks and external events do not receive them; a Host hands a lifespan resource to its handler itself.
 
 ## Alternatives rejected
 
@@ -35,3 +42,7 @@ Wappa creates lifespan-scoped HTTP clients at startup. Earlier, a raw client pub
 - A fresh session per request (destroys pooling for high-volume sends).
 - Hosts repairing Wappa's session (crosses ownership boundaries).
 - Lazy creation of the authenticated pool (startup ownership makes readiness explicit; only the unauthenticated media pool is lazy).
+- Keeping the runtime in `lifespan=` only (0.35): Host lifespan dependencies would open before Wappa and could not use its resources.
+- `wappa_runtime` as an app-level `dependencies=[...]` entry (0.35): FastAPI attaches app-level dependencies to every route, so every request would need a started lifespan.
+- Running the whole shutdown when `wappa_runtime` closes (0.35): Host lifespan dependencies would close before Wappa drains, under in-flight handlers.
+- Converting every plugin's resource into its own lifespan dependency (0.35): the non-request paths (dispatch, Scheduled Tasks, workers) need the same objects and keep reaching them through the app; the hooks stay the one owner.

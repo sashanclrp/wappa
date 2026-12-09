@@ -99,16 +99,25 @@ WappaBuilder.add_plugin(plugin)
 plugin.configure(builder)          ← sync; registers middleware, routers, hooks
         │
         ▼
-WappaBuilder.build()               ← creates FastAPI app, attaches lifespan
-        │
-        ▼ (FastAPI lifespan start)
+WappaBuilder.build()               ← creates FastAPI app; wappa_runtime is its
+        │                            root lifespan dependency (runtime_lifespan.py)
+        ▼ (wappa_runtime opens)
 startup hooks sorted by priority   ← async; connections opened, state populated
+        │
+        ▼ (Host lifespan dependencies on Wappa resources open)
         │
         ▼ (serving)
         │
-        ▼ (FastAPI lifespan end)
-shutdown hooks reverse priority    ← async; connections closed, state cleaned up
+        ▼ (lifespan= exits: Drain Stage)
+shutdown hooks ≥ 70, high first    ← mark draining, stop cron/expiry, drain tasks
+        │
+        ▼ (Host lifespan dependencies close)
+        │
+        ▼ (wappa_runtime closes: Release Stage)
+shutdown hooks < 70, high first    ← connections closed, state cleaned up
 ```
+
+`wappa/core/factory/runtime_lifespan.py` owns the two stages and the hand-over of the app to `wappa_runtime`; `wappa/core/factory/resources.py` holds the typed resource dependencies (`from wappa.lifespan import ...`). ADR-0027 records why the runtime is a lifespan dependency and why shutdown splits at priority 70.
 
 **Invariant**: `configure()` is always synchronous and runs before the `FastAPI` app exists. Any operation that requires an open connection (Redis ping, DB handshake, task spawning) belongs in a startup hook, not in `configure()`.
 
