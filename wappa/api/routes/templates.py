@@ -5,6 +5,8 @@ Inbox's ``ITemplateMessaging`` capability, so a Platform without Templates
 answers 501 and a Platform that gains them serves these routes unchanged.
 """
 
+from typing import Annotated
+
 from fastapi import APIRouter, Depends
 
 from wappa.api.dependencies.inbox_context import (
@@ -21,10 +23,15 @@ from wappa.messaging import (
     TextTemplateTransportRequest,
 )
 
+TemplateMessagingDep = Annotated[
+    ITemplateMessaging, Depends(requires_capability(ITemplateMessaging))
+]
+"""The Inbox's ``ITemplateMessaging``; 501 on a Platform without Templates."""
+
 router = APIRouter(
     prefix="/templates",
     tags=["Template Transport"],
-    dependencies=[Depends(requires_capability(ITemplateMessaging))],
+    dependencies=[TemplateMessagingDep],
 )
 
 

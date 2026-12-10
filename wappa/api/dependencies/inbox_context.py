@@ -76,6 +76,10 @@ async def route_platform(
     return _installed_platform(capabilities.platforms, platform)
 
 
+RoutePlatformDep = Annotated[PlatformType, Depends(route_platform)]
+"""The validated ``{platform}``: a parameter, or a router's ``dependencies=[...]``."""
+
+
 def _installed_platform(
     platforms: Mapping[PlatformType, object], raw: str
 ) -> PlatformType:
@@ -315,6 +319,7 @@ __all__ = [
     "INBOX_ID_HEADER",
     "InboxIdHeader",
     "InboxExecutionContext",
+    "RoutePlatformDep",
     "get_inbox_execution_context",
     "get_inbox_messenger",
     "requires_capability",

@@ -49,7 +49,7 @@ async def payments(db: PostgresSessionManagerDep) -> AsyncIterator[PaymentsClien
 
 
 PaymentsDep = Annotated[PaymentsClient, Depends(payments, scope="lifespan")]
-router = APIRouter()
+router = APIRouter(prefix="/payments", dependencies=[PaymentsDep])  # opens it for the whole router
 
 
 @router.post("/checkout")
@@ -57,6 +57,7 @@ async def checkout(client: PaymentsDep) -> dict: ...
 ```
 
 - `from wappa.lifespan import ...` gives `WappaAppDep` (the started app), `SchedulingDep`, `OutboundRuntimeDep`, `PostgresSessionManagerDep`, `RedisManagerDep`, `SSEEventHubDep`, `MetaApplicationConfigDep`, `InboxRuntimeDep` and `APIEventDispatcherDep`. A missing plugin fails startup naming it.
+- One rule, one name per resource: declare the `Annotated` alias once, put the alias itself in a router's or route's `dependencies=[...]` (FastAPI 0.167+), and take it as a parameter where you need the value. Never write `Depends(payments, ...)` again in a list: copied without `scope="lifespan"` it silently becomes per-request and opens a client on every call.
 - A route never reads `request.app` or `app.state`: it names one of these instead. `app.state` and `from_app(app)` are for code outside a request (startup hooks, workers, handlers).
 - A dependency that names a Wappa resource opens after every startup hook, and closes after handlers drain (shutdown priorities 70 and up) and before Wappa closes its pools. No priority number.
 - It opens only when a route or another lifespan dependency names it, and its value reaches requests only. Event handlers and Scheduled Tasks don't receive it: hand the resource to your handler yourself, or keep a startup hook.
@@ -78,7 +79,9 @@ async def checkout(client: PaymentsDep) -> dict: ...
 from wappa.core.plugins import RateLimitPlugin, RateLimitProfile, rate_limit
 app.add_plugin(RateLimitPlugin([RateLimitProfile("sends", limit=60, window_seconds=60, key_by="inbox_id")]))
 
-@router.post("/{platform}/notify", dependencies=[Depends(rate_limit("sends"))])
+SendsLimit = Annotated[None, Depends(rate_limit("sends"))]
+
+@router.post("/{platform}/notify", dependencies=[SendsLimit])
 async def notify(platform: str) -> dict: ...
 ```
 

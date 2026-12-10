@@ -59,7 +59,7 @@ wappa/core/plugins/
 │                                #   Configure-only (no startup/shutdown work).
 ├── rate_limit_plugin.py         # RateLimitPlugin: registers local named
 │                                #   route-level limiter profiles on app.state.
-│                                #   Routes opt in via rate_limit(profile).
+│                                #   Routes list an alias of rate_limit(profile).
 ├── custom_middleware_plugin.py  # CustomMiddlewarePlugin: generic wrapper to register any
 │                                #   user-provided middleware class. Configure-only.
 │
@@ -81,7 +81,7 @@ wappa/core/plugins/
 | `RedisPubSubPlugin` | Depends on `RedisPlugin`. Decorates handlers and messenger at startup to fan out Redis notifications. |
 | `SSEEventsPlugin` | Self-contained real-time streaming composition plugin. It creates its injected `SSEHub` at configure time (default: `SSEEventHub`) so routes, wrappers, middleware, lifecycle, and health share one object. |
 | `AuthPlugin` | Stateless configure-only plugin. Delegates all auth logic to `AuthStrategy` + `AuthMiddleware`. |
-| `RateLimitPlugin` | Local per-process route limiter. Stores named `RateLimitProfile` policies on `app.state`; route modules opt in with `rate_limit(profile_name)`. |
+| `RateLimitPlugin` | Local per-process route limiter. Stores named `RateLimitProfile` policies on `app.state`; route modules name `Annotated[None, Depends(rate_limit(profile_name))]` once and list that alias in `dependencies=[...]`. |
 | `WebhookPlugin` | Mounts an ID-less or `{webhook_id}` external callback, admits it synchronously, and submits handler dispatch to `BackgroundWorkTracker`. |
 | `SchedulingPlugin` | Owns the lifecycle of the Redis expiry listener and fastapi-crons engine; both reach `process_scheduled_event` through `Scheduling`. Composes sources only: context stays in `DispatchContextBuilder`, and Host schedulers need no plugin. |
 
@@ -143,7 +143,8 @@ mode and Webhook ID never selects an Inbox. The deeper behavior lives in
 `RateLimitPlugin` is Wappa-owned local infrastructure, not a bring-your-own
 middleware adapter. It registers named `RateLimitProfile` objects on
 `app.state.wappa_rate_limiter` during startup. Individual API routes opt in by
-adding `Depends(rate_limit("profile_name"))`, which receives the limiter as a
+naming `Annotated[None, Depends(rate_limit("profile_name"))]` once and listing
+that alias in `dependencies=[...]`; the dependency receives the limiter as a
 lifespan dependency, so a route that uses it without the plugin fails startup.
 
 The limiter is intentionally in-process and fixed-window. It can key by client

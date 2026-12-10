@@ -78,8 +78,8 @@ _starting: ContextVar[tuple[FastAPI, RuntimeHooks] | None] = ContextVar(
 async def wappa_runtime() -> AsyncIterator[FastAPI]:
     """Start the Wappa runtime and yield the started app (root lifespan dependency).
 
-    Declared as ``Depends(wappa_runtime, scope="lifespan")``; ``WappaAppDep``
-    is the annotated form. Every Host lifespan dependency that needs a Wappa
+    Name it through ``WappaAppDep``, its annotated form, as a parameter or in a
+    ``dependencies=[...]`` list. Every Host lifespan dependency that needs a Wappa
     resource depends on it directly or through a resource dependency.
     """
     binding = _starting.get()

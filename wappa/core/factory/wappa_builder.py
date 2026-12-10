@@ -8,7 +8,7 @@ highly customized FastAPI applications using a plugin-based architecture.
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, cast
 
-from fastapi import APIRouter, Depends, FastAPI
+from fastapi import APIRouter, FastAPI
 
 from ...domain.inbox.ports import IInboxDirectorySource
 from ...domain.inbox.routing import InboxRoutingMode
@@ -23,11 +23,11 @@ from ..messaging.pipeline import MiddlewareEntry
 from ._registration import _BuilderRegistrationMixin
 from .app_state import install_app_state
 from .lifespan import run_shutdown_hooks, run_startup_hooks
+from .resources import WappaAppDep
 from .runtime_lifespan import (
     RuntimeHooks,
     bind_runtime_lifespan,
     drain_lifespan,
-    wappa_runtime,
 )
 
 if TYPE_CHECKING:
@@ -265,9 +265,7 @@ class WappaBuilder(_BuilderRegistrationMixin):
         bind_runtime_lifespan(app, hooks)
         # A route-less router makes ``wappa_runtime`` a lifespan root without
         # attaching it to routes, so a request never requires the lifespan.
-        app.include_router(
-            APIRouter(), dependencies=[Depends(wappa_runtime, scope="lifespan")]
-        )
+        app.include_router(APIRouter(), dependencies=[WappaAppDep])
         logger.debug(f"Created FastAPI app: {default_config['title']}")
 
         install_app_state(app, self)

@@ -24,7 +24,7 @@ Instagram supports regular/Live comment intake, public mentions, public/private 
 
 Trusted extensions resolve current credentials through `InboxCredentialAccess` and own their extra clients. Registered extension fields enter the authenticated Instagram callback with extension-owned schemas and handlers. Message edits/deletions use the distinct message-update lane. These contracts shipped in 0.34; the live ledger closed checks A, B and C on 2026-11-08. See the [Instagram reference](docs/platforms/instagram.md), [completed session](docs/design-sessions/261103-instagram-scope-and-extensions.md) and [ADR-0025](docs/adr/0025-messenger-contract.md).
 
-HTTP composition uses FastAPI 0.162.x. Inspect included routes through `fastapi.routing.iter_route_contexts(app.routes)` so prefixes and inherited metadata describe each inclusion. `app.routes` contains router relationships; its length does not count endpoints. Plugins populate registered router shells with `include_router()` during startup rather than copying route lists.
+HTTP composition uses FastAPI 0.167.x, so a `dependencies=[...]` list names `Annotated` aliases. Inspect included routes through `fastapi.routing.iter_route_contexts(app.routes)` so prefixes and inherited metadata describe each inclusion. `app.routes` contains router relationships; its length does not count endpoints. Plugins populate registered router shells with `include_router()` during startup rather than copying route lists.
 
 Public router registration combines the include prefix with the router's own prefix. Auth exclusions for those registrations match complete path segments. The same router can have a public mount and a protected mount.
 

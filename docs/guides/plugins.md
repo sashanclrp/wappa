@@ -38,7 +38,7 @@ Lower HTTP middleware priority runs first on the request, as the outer layer. Hi
 
 `CORSPlugin` defaults to all origins and GET only. Configure the actual frontend origins, methods and headers. Its default priority 90 is inner; choose a lower priority when preflight responses need to bypass authentication. List explicit origins when allowing credentials.
 
-`RateLimitPlugin` creates named fixed-window profiles; routes opt in with `Depends(rate_limit("profile"))`. Supported keys are `client_ip`, `inbox_id` and `inbox_id_and_client_ip`. It is per process, so multiple workers do not share a global quota. An over-limit request receives 429 with `Retry-After`; missing configuration does not fail open. Payload-routed callbacks have no trusted Inbox before signature authentication and parsing, so choose a boundary policy accordingly.
+`RateLimitPlugin` creates named fixed-window profiles; routes opt in by naming the profile once, `SendsLimit = Annotated[None, Depends(rate_limit("sends"))]`, and listing it: `dependencies=[SendsLimit]`. Supported keys are `client_ip`, `inbox_id` and `inbox_id_and_client_ip`. It is per process, so multiple workers do not share a global quota. An over-limit request receives 429 with `Retry-After`; missing configuration does not fail open. Payload-routed callbacks have no trusted Inbox before signature authentication and parsing, so choose a boundary policy accordingly.
 
 ## Storage
 

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Annotated
+
 import httpx
 import pytest
 from fastapi import Depends, FastAPI
@@ -7,6 +9,10 @@ from started_app import started_async, stub_runtime
 
 from wappa.core.plugins import RateLimitProfile, rate_limit
 from wappa.core.plugins.rate_limit_plugin import LocalRateLimiter
+
+ApiLimit = Annotated[None, Depends(rate_limit("api"))]
+OneLimit = Annotated[None, Depends(rate_limit("one"))]
+TwoLimit = Annotated[None, Depends(rate_limit("two"))]
 
 
 @pytest.mark.asyncio
@@ -53,7 +59,7 @@ async def test_rate_limit_unknown_profile_is_configuration_error() -> None:
 async def test_rate_limit_missing_plugin_is_configuration_error() -> None:
     app = stub_runtime(FastAPI())
 
-    @app.get("/items/{inbox_id}", dependencies=[Depends(rate_limit("api"))])
+    @app.get("/items/{inbox_id}", dependencies=[ApiLimit])
     async def endpoint(inbox_id: str) -> dict[str, str]:
         return {"inbox_id": inbox_id}
 
@@ -92,7 +98,7 @@ async def test_rate_limit_uses_canonical_inbox_header_not_url_shape() -> None:
         [RateLimitProfile("api", limit=1, window_seconds=60, key_by="inbox_id")]
     )
 
-    @app.get("/native", dependencies=[Depends(rate_limit("api"))])
+    @app.get("/native", dependencies=[ApiLimit])
     async def endpoint() -> dict[str, str]:
         return {"ok": "true"}
 
@@ -116,11 +122,11 @@ async def test_rate_limit_profiles_have_independent_windows() -> None:
         ]
     )
 
-    @app.get("/one/{inbox_id}", dependencies=[Depends(rate_limit("one"))])
+    @app.get("/one/{inbox_id}", dependencies=[OneLimit])
     async def one(inbox_id: str) -> dict[str, str]:
         return {"inbox_id": inbox_id}
 
-    @app.get("/two/{inbox_id}", dependencies=[Depends(rate_limit("two"))])
+    @app.get("/two/{inbox_id}", dependencies=[TwoLimit])
     async def two(inbox_id: str) -> dict[str, str]:
         return {"inbox_id": inbox_id}
 

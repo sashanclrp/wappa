@@ -2,15 +2,14 @@
 
 from fastapi import APIRouter, Depends
 
-from wappa.api.dependencies.inbox_context import route_platform
+from wappa.api.dependencies.inbox_context import RoutePlatformDep
 from wappa.api.dependencies.runtime import RuntimeCapabilitiesDep
 from wappa.domain.messenger_discovery import MessengerDiscovery
-from wappa.schemas.core.types import PlatformType
 
 
 def platform_discovery(
     capabilities: RuntimeCapabilitiesDep,
-    platform: PlatformType = Depends(route_platform),
+    platform: RoutePlatformDep,
 ) -> MessengerDiscovery:
     return capabilities.platforms[platform].discovery
 

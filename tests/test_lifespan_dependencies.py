@@ -40,6 +40,24 @@ class _Handler(WappaEventHandler):
         return None
 
 
+_payments_opened: list[str] = []
+
+
+async def _payments(app: WappaAppDep) -> AsyncIterator[str]:
+    _payments_opened.append("payments")
+    yield "client"
+
+
+PaymentsDep = Annotated[str, Depends(_payments, scope="lifespan")]
+
+
+def _needs_wappa(app: WappaAppDep) -> Iterator[None]:
+    yield None
+
+
+NeedsWappa = Annotated[None, Depends(_needs_wappa, scope="lifespan")]
+
+
 def _wappa(events: list[str]) -> Wappa:
     application = Wappa()
     application.set_event_handler(_Handler())
@@ -90,6 +108,29 @@ def test_host_resource_starts_after_hooks_and_closes_between_drain_and_release()
         "host resource close",
         "release hook",
     ]
+
+
+def test_a_lifespan_alias_in_a_router_dependencies_list_opens_once() -> None:
+    """FastAPI 0.167: the alias carries its scope into ``dependencies=[...]``."""
+    _payments_opened.clear()
+    application = _wappa([])
+    router = APIRouter(prefix="/payments", dependencies=[PaymentsDep])
+
+    @router.get("/guarded")
+    def guarded() -> dict[str, bool]:
+        return {"ok": True}
+
+    @router.get("/client")
+    def client_value(client: PaymentsDep) -> dict[str, str]:
+        return {"client": client}
+
+    application.add_router(router)
+    with TestClient(application.asgi) as client:
+        assert client.get("/payments/guarded").json() == {"ok": True}
+        assert client.get("/payments/client").json() == {"client": "client"}
+        assert client.get("/payments/client").json() == {"client": "client"}
+
+    assert _payments_opened == ["payments"]
 
 
 def test_resource_dependencies_hand_routes_the_started_runtime_objects() -> None:
@@ -185,10 +226,7 @@ def test_builder_refuses_a_lifespan_override() -> None:
 
 
 def test_wappa_runtime_outside_a_wappa_app_fails_with_a_clear_error() -> None:
-    def needs_wappa(app: WappaAppDep) -> Iterator[None]:
-        yield None
-
-    app = FastAPI(dependencies=[Depends(needs_wappa, scope="lifespan")])
+    app = FastAPI(dependencies=[NeedsWappa])
     with pytest.raises(RuntimeError, match="built by Wappa"), TestClient(app):
         pass
 

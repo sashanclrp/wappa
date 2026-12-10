@@ -4,15 +4,26 @@ This file tracks Wappa surfaces that host applications may import, call, configu
 
 A breaking change is a clean cut: no aliases, re-exports, or compatibility shims, and `CHANGELOG.md` lists every break.
 
-## Lifespan dependencies (0.35, 0.35.1)
+## Lifespan dependencies (0.35, 0.35.1, 0.35.2)
 
-Wappa requires `fastapi>=0.166,<0.167`. Every app `Wappa` or `WappaBuilder` builds starts its runtime as a FastAPI lifespan dependency (ADR-0027):
+Wappa requires `fastapi>=0.167,<0.168`. Every app `Wappa` or `WappaBuilder` builds starts its runtime as a FastAPI lifespan dependency (ADR-0027):
 
 - `wappa_runtime` (`from wappa.lifespan import ...`) is the root lifespan dependency. It runs every startup hook in priority order and yields the started `FastAPI` app. `WappaAppDep` is `Annotated[FastAPI, Depends(wappa_runtime, scope="lifespan")]`.
 - Typed resource dependencies resolve after it: `SchedulingDep` (`Scheduling`), `OutboundRuntimeDep` (`OutboundRuntime`), `PostgresSessionManagerDep` (`PostgresSessionManager`, needs `PostgresDatabasePlugin`), `RedisManagerDep` (`type[RedisManager]`, needs `RedisPlugin` or `cache="redis"`), `SSEEventHubDep` (`SSEHub`, needs `SSEEventsPlugin`), `MetaApplicationConfigDep` (`MetaApplicationConfig`), `InboxRuntimeDep` (`InboxRuntimeConfiguration`: routing mode, `directory`, `credential_service`), `APIEventDispatcherDep` (`APIEventDispatcher | None`, `None` without an event handler). Each is the same object the runtime holds on `app.state` or returns from `from_app(app)`. One whose plugin is missing fails startup with a `RuntimeError` naming the plugin.
 - Use them in routes, or as sub-dependencies of a Host lifespan dependency: `def payments(db: PostgresSessionManagerDep) -> Iterator[Payments]`. A Host lifespan dependency that names a Wappa resource opens after every startup hook and closes after the Drain Stage and before the Release Stage. One that names none has no order relative to the runtime, but it also stays open through the Drain Stage.
 - Shutdown hooks with priority ≥ `DRAIN_STAGE_MIN_PRIORITY` (70) form the Drain Stage, run before any Host lifespan dependency closes. Lower priorities form the Release Stage, run after. A Host shutdown hook that closes a resource handlers use registers below 70.
 - Since 0.35.1 every Wappa route takes the runtime from lifespan dependencies and none reads `request.app` or `app.state`: webhooks, `/health`, `/api/{platform}/...`, SSE, External Webhook Source routes and `rate_limit(...)`. Every Wappa route therefore needs a started lifespan, as every ASGI server and `with TestClient(app)` provide; served without one it answers 500 (`DependencyScopeError`). A route that uses `rate_limit(...)` without `RateLimitPlugin` fails startup. `wappa_runtime` itself attaches to no route, so a Host route that declares no lifespan dependency still answers without a lifespan. Host routes take the runtime the same way: `app: WappaAppDep` or a typed dependency, not `request.app`.
+- Since 0.35.2 (FastAPI 0.167) a `dependencies=[...]` list names the `Annotated` alias itself, so a resource has one name and its `scope` is written once. Wappa's own routers do this (`WappaAppDep`; `RoutePlatformDep` in `wappa.api.dependencies.inbox_context`; `WhatsAppOnlyDep` in `wappa.api.dependencies.whatsapp_dependencies`; the Template router's `TemplateMessagingDep`), and Hosts follow the same rule: declare the alias once, put it in the router's `dependencies` list, and take it as a parameter where the value is needed. `Depends(fn)` in a list still works, but a lifespan dependency copied there without `scope="lifespan"` silently becomes per-request, opening and closing the resource on every call:
+
+  ```python
+  PaymentsDep = Annotated[PaymentsClient, Depends(open_payments, scope="lifespan")]
+  router = APIRouter(prefix="/payments", dependencies=[PaymentsDep])
+
+
+  @router.post("/checkout")
+  async def checkout(client: PaymentsDep) -> dict: ...
+  ```
+
 - Tests override the runtime or any resource with `app.dependency_overrides[...]`, set before the lifespan starts. A test that fills `app.state` itself overrides `wappa_runtime` with a dependency that yields the app, then starts the lifespan.
 - Entering `app.router.lifespan_context(app)` directly (a worker process) runs the same runtime and stages.
 - `WappaBuilder.configure(lifespan=...)` and `Wappa(config={"lifespan": ...})` raise `ValueError`: Wappa owns `lifespan=`.
@@ -269,7 +280,7 @@ Platform behaviour of the same routes:
 
 - Send routes call the Inbox's own Messenger through `OutboundRuntime` (with app Messenger middleware), so `/api/instagram/messages/send-text` and `/api/whatsapp/messages/send-text` are the same call. `POST /interactive/send-carousel` maps to `send_carousel`.
 - Send bodies (`DeliveryRequest`) take `recipient` plus optional `addresses` (the User's other known addresses; WhatsApp falls back between phone and BSUID, ADR-0022). `mark-as-read` requires `recipient` (the User who sent the message) on every Platform. `send-buttons` takes `header` as an `InteractiveHeader` object (`{"kind": "text", "text": ...}` or `{"kind": "image" | "video" | "document", "media": {"url": ...} | {"media_id": ...}, "filename": ...}`); `send-cta` takes the same `header` object; `send-list` keeps a plain-text `header`. `send-carousel` cards take `header` as a `CardMedia` object (`{"kind": "image" | "video", "url": ..., "poster_url": ...}`) and the body an optional `reply_to_message_id`. `send-contact` takes `contacts`, a list of one or more contact cards. Interactive request bodies enforce the shared limits (422).
-- Every Platform gap answers **501** `"<platform> does not provide <capability>"`. Capability routes gate on what the Inbox's Messenger provides (`requires_capability(kind)`): comments and post reads (`ICommentControls`, `IConversationContentReader`), history (`IConversationHistoryReader`), media upload, download, info and delete (`IMediaLibrary`; `GET /media/download/{media_id}` takes the webhook's `media_id` URL-encoded, so an Instagram attachment URL works, and answers with the `MediaBytes.content_type`; an oversize read is 413; `GET /media/info/{media_id}` and `DELETE /media/{media_id}` answer 501 on Instagram, whose library raises `UnsupportedOperationError`). Template sends gate on `requires_capability(ITemplateMessaging)`, and `POST /specialized/send-location-request` and `/send-contact-request` on `requires_capability(IUserDataRequests)` (body `{"recipient", "body", "reply_to_message_id"}`). Routes that exist only on WhatsApp (text and media limits, the contact and coordinate validators, Template info and limits, `/health`) are mounted from one WhatsApp extension router (`wappa.api.routes.whatsapp.whatsapp_extension_router`) whose router dependency `whatsapp_only` answers 501 under any other Platform's path before any Inbox lookup. `GET /interactive/limits` reports the shared limits and answers on every Platform. `GET /api/whatsapp/health` answers `status`, `platform`, `inbox_id` and `api_version`.
+- Every Platform gap answers **501** `"<platform> does not provide <capability>"`. Capability routes gate on what the Inbox's Messenger provides (`requires_capability(kind)`): comments and post reads (`ICommentControls`, `IConversationContentReader`), history (`IConversationHistoryReader`), media upload, download, info and delete (`IMediaLibrary`; `GET /media/download/{media_id}` takes the webhook's `media_id` URL-encoded, so an Instagram attachment URL works, and answers with the `MediaBytes.content_type`; an oversize read is 413; `GET /media/info/{media_id}` and `DELETE /media/{media_id}` answer 501 on Instagram, whose library raises `UnsupportedOperationError`). Template sends gate on `requires_capability(ITemplateMessaging)`, and `POST /specialized/send-location-request` and `/send-contact-request` on `requires_capability(IUserDataRequests)` (body `{"recipient", "body", "reply_to_message_id"}`). Routes that exist only on WhatsApp (text and media limits, the contact and coordinate validators, Template info and limits, `/health`) are mounted from one WhatsApp extension router (`wappa.api.routes.whatsapp.whatsapp_extension_router`) whose router dependency `WhatsAppOnlyDep` (`whatsapp_only`) answers 501 under any other Platform's path before any Inbox lookup. `GET /interactive/limits` reports the shared limits and answers on every Platform. `GET /api/whatsapp/health` answers `status`, `platform`, `inbox_id` and `api_version`.
 - Capability routes: `POST /comments/{id}/reply|hide|unhide`, `DELETE /comments/{id}`, `POST /posts/{media_id}/comments-enabled` (group `comment_controls`), `GET /posts/{media_id}`, `/posts/{media_id}/comments`, `/comments/{id}`, `/comments/{id}/replies`, `/conversations/{user_id}/messages` (always mounted), `POST /messages/send-private-reply` (outbound transport).
 - A Host route that depends on `get_inbox_execution_context` must declare a `{platform}` path parameter.
 - An action the Platform cannot perform (`UnsupportedOperationError`, e.g. `GET /media/info/{media_id}` on Instagram) answers **501**; a local rule violation (`ValueError`, e.g. a non-WebP WhatsApp sticker) answers **400**; an unexpected error answers **500**.
@@ -676,16 +687,18 @@ Supported `key_by` values are:
 `RateLimitPlugin` creates an in-memory limiter during startup, and
 `rate_limit(...)` receives it as a lifespan dependency: a route that uses
 `rate_limit(...)` in an app without `RateLimitPlugin` fails startup. Routes opt
-in explicitly with FastAPI dependencies, for example:
+in explicitly with FastAPI dependencies: name each profile once as an alias and
+list the alias, for example:
 
 ```python
+from typing import Annotated
+
 from fastapi import Depends
 from wappa.core.plugins import rate_limit
 
-@router.post(
-    "/webhook/inboxes/whatsapp",
-    dependencies=[Depends(rate_limit("webhook"))],
-)
+WebhookLimit = Annotated[None, Depends(rate_limit("webhook"))]
+
+@router.post("/webhook/inboxes/whatsapp", dependencies=[WebhookLimit])
 async def webhook():
     ...
 ```

@@ -24,9 +24,9 @@ Each group is chosen explicitly. See ADR-0024 for the outbound split and
 ADR-0024 for why "mutation" had to mean more than "send".
 """
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 
-from ..dependencies.inbox_context import route_platform
+from ..dependencies.inbox_context import RoutePlatformDep
 from .conversations import (
     comment_controls_router,
     conversation_reads_router,
@@ -124,7 +124,7 @@ def create_messaging_router(
     router = APIRouter(
         prefix="/api/{platform}",
         tags=["Messaging API"],
-        dependencies=[Depends(route_platform)],
+        dependencies=[RoutePlatformDep],
         responses={
             400: {"description": "Bad Request - Invalid message format"},
             401: {"description": "Unauthorized - Invalid inbox credentials"},

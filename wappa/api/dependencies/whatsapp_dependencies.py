@@ -14,8 +14,8 @@ from fastapi import Depends, HTTPException
 from wappa.api.dependencies.cache_dependencies import build_cache_factory
 from wappa.api.dependencies.inbox_context import (
     InboxExecutionContext,
+    RoutePlatformDep,
     get_inbox_execution_context,
-    route_platform,
 )
 from wappa.api.dependencies.runtime import RuntimeCapabilitiesDep
 from wappa.core.logging.logger import get_logger
@@ -32,7 +32,7 @@ from wappa.schemas.core.types import PlatformType
 
 
 async def whatsapp_only(
-    platform: Annotated[PlatformType, Depends(route_platform)],
+    platform: RoutePlatformDep,
 ) -> None:
     """Router dependency of the WhatsApp extension router: 501 off WhatsApp.
 
@@ -45,6 +45,10 @@ async def whatsapp_only(
             status_code=501,
             detail=f"{platform.value} does not provide this route (WhatsApp-only)",
         )
+
+
+WhatsAppOnlyDep = Annotated[None, Depends(whatsapp_only)]
+"""Gates a router to WhatsApp: ``APIRouter(dependencies=[WhatsAppOnlyDep])``."""
 
 
 async def get_whatsapp_message_payloads() -> WhatsAppMessagePayloadBuilder:

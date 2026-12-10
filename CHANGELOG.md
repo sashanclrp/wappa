@@ -5,6 +5,24 @@ All notable changes to Wappa will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.35.2] - 2026-12-10
+
+Move to FastAPI 0.167, which accepts an `Annotated` dependency in a `dependencies=[...]` list, and list aliases instead of `Depends(...)` everywhere Wappa declares router-level dependencies. A lifespan dependency's `scope` is now written once, in its alias, so a copied router line can't drop it and silently open the resource per request. See [the migration guide](docs/migration/0.35.2.md).
+
+### Added
+
+- `RoutePlatformDep` (`wappa.api.dependencies.inbox_context`), `WhatsAppOnlyDep` (`wappa.api.dependencies.whatsapp_dependencies`) and `TemplateMessagingDep` (`wappa.api.routes.templates`): the `Annotated` aliases of the `{platform}` validator, the WhatsApp extension gate and the Template capability gate, used both as parameters and in routers' `dependencies=[...]`.
+
+### Changed
+
+- **Breaking:** Wappa requires `fastapi>=0.167.0,<0.168.0` (was `>=0.166.0,<0.167.0`). Hosts that pin FastAPI, including Symphonai, must move the pin. Nothing else in FastAPI 0.167 changes behaviour, and `Depends(...)` in a `dependencies=[...]` list keeps working.
+- Wappa's routers list aliases: `WappaBuilder` roots `wappa_runtime` with `dependencies=[WappaAppDep]`, the messaging router with `[RoutePlatformDep]`, the WhatsApp extension router with `[WhatsAppOnlyDep]` and the Template router with `[TemplateMessagingDep]`. Routes, status codes and OpenAPI are unchanged.
+
+### Documentation
+
+- ADR-0027 decision 10, `CONTEXT.md`, the public contract, the API and plugin architecture docs and the plugins guide teach one rule: declare the alias once, list the alias in `dependencies=[...]`, take it as a parameter where the value is needed. Rate-limit examples name each profile as an alias.
+- Shipped skills: `wappa-host-integration` shows `APIRouter(dependencies=[PaymentsDep])` and `SendsLimit` and adds its 0.35.2 upgrade steps; `wappa-apps` assumes 0.35.2.
+
 ## [0.35.1] - 2026-12-09
 
 Finish 0.35.0's move to FastAPI lifespan dependencies: every Wappa route now takes the runtime from them, and nothing in the request path reads `request.app` or `app.state`. This patch carries breaking changes, because it completes 0.35.0 rather than adding to it. See [the migration guide](docs/migration/0.35.1.md).

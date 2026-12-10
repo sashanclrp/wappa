@@ -1,13 +1,14 @@
 ---
-checked_on: 2026-12-09
-checked_against: Wappa CHANGELOG.md (0.35.1) and docs/migration/0.35.1.md, 0.35.0.md, v0.34.0-from-0.33.md, v0.34.1-from-0.34.0.md
-revision: 9
+checked_on: 2026-12-10
+checked_against: Wappa CHANGELOG.md (0.35.2) and docs/migration/0.35.2.md, 0.35.1.md, 0.35.0.md, v0.34.0-from-0.33.md, v0.34.1-from-0.34.0.md
+revision: 10
 ---
 
 # Upgrading a Host to a new Wappa version
 
 ## Contents
 
+- Moving to 0.35.2
 - Moving to 0.35.1
 - Moving to 0.35.0
 - Moving to 0.34.10
@@ -80,6 +81,10 @@ Use Inbox-qualified `UserIdentity` from `user.identity(inbox_ref)`, `profile.ide
 
 The 0.34.6 addendum adds typed MessagePart.content for actual per-part structure (persist only accepted parts), plus Redis expiry due indexing/recovery. Keep Host idempotent fences; recovered events retain the existing hook/source and add metadata.recovered, original scheduled_for and generation execution_id. Old armed keys lack due entries and must be re-armed for recovery. Cancellation/rebind update pending metadata too, without changing trigger key names. See the scheduled-tasks skill's expiry reference.
 
+
+## Moving to 0.35.2
+
+Set `fastapi>=0.167.0,<0.168.0` next to `wappa==0.35.2` and relock: Wappa now needs FastAPI 0.167, which accepts an `Annotated` dependency in a `dependencies=[...]` list. No Wappa API changed. Recommended: wherever a router or route lists `Depends(fn, ...)` and an alias for `fn` exists, list the alias instead (`APIRouter(dependencies=[PaymentsDep])`), so a lifespan dependency's scope is written once and can't be dropped by a copied line; name rate-limit profiles the same way (`SendsLimit = Annotated[None, Depends(rate_limit("sends"))]`). See repository docs/migration/0.35.2.md.
 
 ## Moving to 0.35.1
 

@@ -6,9 +6,9 @@ Build intelligent WhatsApp bots, workflows, and chat applications with clean arc
 
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.162.x-green.svg)](https://fastapi.tiangolo.com)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.167.x-green.svg)](https://fastapi.tiangolo.com)
 [![WhatsApp Business API](https://img.shields.io/badge/WhatsApp-Business%20API-25D366.svg)](https://developers.facebook.com/docs/whatsapp)
-[![Version](https://img.shields.io/badge/version-0.35.1-orange.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.35.2-orange.svg)](CHANGELOG.md)
 
 See the [release changelog](CHANGELOG.md) and [migration index](docs/migration/README.md) before upgrading an existing Host.
 
