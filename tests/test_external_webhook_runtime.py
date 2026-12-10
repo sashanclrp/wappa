@@ -4,10 +4,10 @@ import json
 from types import SimpleNamespace
 from typing import Any
 
-import httpx
 import pytest
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import ValidationError
+from started_app import started_async
 
 from wappa.core.context import WappaContext
 from wappa.core.events.event_handler import WappaEventHandler
@@ -368,14 +368,13 @@ async def test_plugins_choose_idless_or_identified_routes_independently() -> Non
     app = WappaBuilder().add_plugin(idless).add_plugin(identified).build()
     idless_runtime = _FakeRuntime()
     identified_runtime = _FakeRuntime()
-    idless._runtime = idless_runtime  # type: ignore[assignment]
-    identified._runtime = identified_runtime  # type: ignore[assignment]
     tracker = _Tracker()
     app.state.background_work_tracker = tracker
 
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
-    ) as client:
+    async with started_async(app, base_url="http://testserver") as client:
+        # Startup built the real runtimes; swap in the fakes afterwards.
+        idless._runtime = idless_runtime  # type: ignore[assignment]
+        identified._runtime = identified_runtime  # type: ignore[assignment]
         assert (await client.post("/webhook/stripe", json={"type": "x"})).json() == {
             "status": "accepted"
         }
@@ -400,15 +399,13 @@ async def test_admission_http_error_is_returned_and_not_scheduled() -> None:
         event_handler=_RecordingHandler(),
     )
     app = WappaBuilder().add_plugin(plugin).build()
-    plugin._runtime = _FakeRuntime(  # type: ignore[assignment]
-        admission_error=HTTPException(401, "Invalid webhook signature")
-    )
     tracker = _Tracker()
     app.state.background_work_tracker = tracker
 
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
-    ) as client:
+    async with started_async(app, base_url="http://testserver") as client:
+        plugin._runtime = _FakeRuntime(  # type: ignore[assignment]
+            admission_error=HTTPException(401, "Invalid webhook signature")
+        )
         response = await client.post("/webhook/stripe", json={"type": "x"})
 
     assert response.status_code == 401
@@ -423,15 +420,13 @@ async def test_admission_validation_error_becomes_400_and_is_not_scheduled() -> 
         event_handler=_RecordingHandler(),
     )
     app = WappaBuilder().add_plugin(plugin).build()
-    plugin._runtime = _FakeRuntime(  # type: ignore[assignment]
-        admission_error=ValueError("bad payload")
-    )
     tracker = _Tracker()
     app.state.background_work_tracker = tracker
 
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
-    ) as client:
+    async with started_async(app, base_url="http://testserver") as client:
+        plugin._runtime = _FakeRuntime(  # type: ignore[assignment]
+            admission_error=ValueError("bad payload")
+        )
         response = await client.post("/webhook/stripe", json={"type": "x"})
 
     assert response.status_code == 400

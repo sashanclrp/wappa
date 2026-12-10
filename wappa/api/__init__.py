@@ -15,7 +15,6 @@ from .utils import (
     raise_for_failed_result,
     require_inbox_context,
 )
-from .utils.event_decorators import resolve_event_user_id
 
 __all__ = [
     "convert_body_parameters",
@@ -23,5 +22,4 @@ __all__ = [
     "fire_api_event",
     "raise_for_failed_result",
     "require_inbox_context",
-    "resolve_event_user_id",
 ]

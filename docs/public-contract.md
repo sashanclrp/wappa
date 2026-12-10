@@ -4,16 +4,16 @@ This file tracks Wappa surfaces that host applications may import, call, configu
 
 A breaking change is a clean cut: no aliases, re-exports, or compatibility shims, and `CHANGELOG.md` lists every break.
 
-## Lifespan dependencies (0.35)
+## Lifespan dependencies (0.35, 0.35.1)
 
 Wappa requires `fastapi>=0.166,<0.167`. Every app `Wappa` or `WappaBuilder` builds starts its runtime as a FastAPI lifespan dependency (ADR-0027):
 
 - `wappa_runtime` (`from wappa.lifespan import ...`) is the root lifespan dependency. It runs every startup hook in priority order and yields the started `FastAPI` app. `WappaAppDep` is `Annotated[FastAPI, Depends(wappa_runtime, scope="lifespan")]`.
-- Typed resource dependencies resolve after it: `SchedulingDep` (`Scheduling`), `OutboundRuntimeDep` (`OutboundRuntime`), `PostgresSessionManagerDep` (`PostgresSessionManager`, needs `PostgresDatabasePlugin`), `RedisManagerDep` (`type[RedisManager]`, needs `RedisPlugin` or `cache="redis"`), `SSEEventHubDep` (`SSEHub`, needs `SSEEventsPlugin`), `MetaApplicationConfigDep` (`MetaApplicationConfig`). Each is the same object the runtime holds on `app.state` or returns from `from_app(app)`. One whose plugin is missing fails startup with a `RuntimeError` naming the plugin.
+- Typed resource dependencies resolve after it: `SchedulingDep` (`Scheduling`), `OutboundRuntimeDep` (`OutboundRuntime`), `PostgresSessionManagerDep` (`PostgresSessionManager`, needs `PostgresDatabasePlugin`), `RedisManagerDep` (`type[RedisManager]`, needs `RedisPlugin` or `cache="redis"`), `SSEEventHubDep` (`SSEHub`, needs `SSEEventsPlugin`), `MetaApplicationConfigDep` (`MetaApplicationConfig`), `InboxRuntimeDep` (`InboxRuntimeConfiguration`: routing mode, `directory`, `credential_service`), `APIEventDispatcherDep` (`APIEventDispatcher | None`, `None` without an event handler). Each is the same object the runtime holds on `app.state` or returns from `from_app(app)`. One whose plugin is missing fails startup with a `RuntimeError` naming the plugin.
 - Use them in routes, or as sub-dependencies of a Host lifespan dependency: `def payments(db: PostgresSessionManagerDep) -> Iterator[Payments]`. A Host lifespan dependency that names a Wappa resource opens after every startup hook and closes after the Drain Stage and before the Release Stage. One that names none has no order relative to the runtime, but it also stays open through the Drain Stage.
 - Shutdown hooks with priority ≥ `DRAIN_STAGE_MIN_PRIORITY` (70) form the Drain Stage, run before any Host lifespan dependency closes. Lower priorities form the Release Stage, run after. A Host shutdown hook that closes a resource handlers use registers below 70.
-- `wappa_runtime` attaches to no route. A route that declares no lifespan dependency answers even when the lifespan never ran; a route that declares one needs a started lifespan (`with TestClient(app)`), and FastAPI raises `DependencyScopeError` otherwise.
-- Tests override the runtime or any resource with `app.dependency_overrides[...]`, set before the lifespan starts.
+- Since 0.35.1 every Wappa route takes the runtime from lifespan dependencies and none reads `request.app` or `app.state`: webhooks, `/health`, `/api/{platform}/...`, SSE, External Webhook Source routes and `rate_limit(...)`. Every Wappa route therefore needs a started lifespan, as every ASGI server and `with TestClient(app)` provide; served without one it answers 500 (`DependencyScopeError`). A route that uses `rate_limit(...)` without `RateLimitPlugin` fails startup. `wappa_runtime` itself attaches to no route, so a Host route that declares no lifespan dependency still answers without a lifespan. Host routes take the runtime the same way: `app: WappaAppDep` or a typed dependency, not `request.app`.
+- Tests override the runtime or any resource with `app.dependency_overrides[...]`, set before the lifespan starts. A test that fills `app.state` itself overrides `wappa_runtime` with a dependency that yields the app, then starts the lifespan.
 - Entering `app.router.lifespan_context(app)` directly (a worker process) runs the same runtime and stages.
 - `WappaBuilder.configure(lifespan=...)` and `Wappa(config={"lifespan": ...})` raise `ValueError`: Wappa owns `lifespan=`.
 - Lifespan dependency values reach requests only. Event handlers, Scheduled Tasks and external events do not receive them; the Host hands such a resource to its handler.
@@ -456,7 +456,7 @@ removed. No compatibility import path is provided.
 - `wappa.schemas.core.recipient.RecipientRequest`
 - `wappa.schemas.core.recipient.apply_recipient_to_payload`
 
-`wappa.schemas.core.types` holds vocabulary only (`PlatformType`, `MessageType` and sibling enums). It has no per-Platform capability table: `PLATFORM_CAPABILITIES` and its helpers were removed in 0.34. Which Platforms are installed is decided by the Platform Registry, `PLATFORMS` (`from wappa.platforms import ...`, a read-only `Mapping[PlatformType, PlatformEntry]`), not by `PlatformType`; `TELEGRAM` and `TEAMS` are reserved members with no entry. Every surface that takes a Platform reads it: `GET`/`POST /webhook/inboxes/{platform}` answer `400` for an uninstalled Platform (before 0.34 GET answered the challenge for any `PlatformType`), `/webhook/platforms` and `/webhook/inboxes/{platform}/status` list its keys as `installed_platforms`, `/api/{platform}` accepts only its keys (404 otherwise, before any Inbox lookup), and `MessengerFactory` raises `ValueError` for any other Platform. Each built app holds its own table on `app.state.platforms`, and these surfaces read that table.
+`wappa.schemas.core.types` holds vocabulary only (`PlatformType`, `MessageType` and sibling enums). It has no per-Platform capability table: `PLATFORM_CAPABILITIES` and its helpers were removed in 0.34. Which Platforms are installed is decided by the Platform Registry, `PLATFORMS` (`from wappa.platforms import ...`, a read-only `Mapping[PlatformType, PlatformEntry]`), not by `PlatformType`; `TELEGRAM` and `TEAMS` are reserved members with no entry. Every surface that takes a Platform reads it: `GET`/`POST /webhook/inboxes/{platform}` answer `400` for an uninstalled Platform (before 0.34 GET answered the challenge for any `PlatformType`), `/webhook/platforms` and `/webhook/inboxes/{platform}/status` list its keys as `installed_platforms`, `/api/{platform}` accepts only its keys (404 otherwise, before any Inbox lookup), and `MessengerFactory` raises `ValueError` for any other Platform. Each built app holds its own table on `app.state.platforms`, and these surfaces read that table through the runtime's lifespan dependencies.
 
 `PlatformEntry` is a frozen dataclass: `webhooks: PlatformWebhooks`, `build_messenger(credentials, deps) -> IMessenger`, `display_name`. `PlatformWebhooks` (`from wappa.core.inbound import ...`) is the inbound Platform protocol: `platform`, `builtin_fields: frozenset[str]`, `async route(payload, resolver) -> tuple[RoutedWebhookDelivery, ...]` (may do credential I/O) and `async translate(payload, *, inbox_id) -> UniversalWebhook` (pure). `build_platforms(field_registry)` builds the table; `WappaBuilder.build()` calls it once with the app's `FieldHandlerRegistry` and stores it on `app.state.platforms`, and `BUILTIN_FIELDS` holds each Platform's reserved webhook field names. `WhatsAppWebhookProcessor` and `InstagramWebhookProcessor` take the registry in their constructor (`None` means no Host extension fields); `ProcessorFactory`, `processor_factory` and `BaseWebhookProcessor` were removed in 0.34.
 
@@ -673,9 +673,10 @@ Supported `key_by` values are:
 - `inbox_id`
 - `inbox_id_and_client_ip`
 
-`RateLimitPlugin` stores an in-memory limiter on
-`app.state.wappa_rate_limiter` during startup. Routes opt in explicitly with
-FastAPI dependencies, for example:
+`RateLimitPlugin` creates an in-memory limiter during startup, and
+`rate_limit(...)` receives it as a lifespan dependency: a route that uses
+`rate_limit(...)` in an app without `RateLimitPlugin` fails startup. Routes opt
+in explicitly with FastAPI dependencies, for example:
 
 ```python
 from fastapi import Depends
@@ -1204,7 +1205,7 @@ Platform Account (WABA), not a User. Consumers handle them in `process_system_we
 ### API (`from wappa.api import ...`)
 
 - `convert_body_parameters`, `raise_for_failed_result`, `require_inbox_context`
-- `dispatch_message_event(message_type=None, *, dispatcher_param, request_param, fastapi_request_param, result_extractor)`, `fire_api_event(dispatcher, message_type, result, request_payload, recipient, fastapi_request=None, user_id=None)`, `resolve_event_user_id(recipient, explicit_user_id, fastapi_request, *, inbox_id)`. Neither takes a `platform` (removed in 0.34): the event's Platform is `result.platform`, the Platform that sent
+- `dispatch_message_event(message_type=None, *, dispatcher_param, request_param, result_extractor)`, `fire_api_event(dispatcher, message_type, result, request_payload, recipient, user_id=None)`, `dispatch_api_message_event(dispatcher, message_type, result, request_payload, recipient, user_id=None)` (`from wappa.api.dependencies import ...`). The dispatcher comes from `APIEventDispatcherDep` and carries the started runtime, so none takes a `Request` (0.35.1 removed `fastapi_request_param`, `fastapi_request`, `request`, `get_api_event_dispatcher` and `resolve_event_user_id`; `APIEventDispatcher.resolve_user_id(recipient, explicit_user_id, *, inbox_ref)` resolves the canonical User). `APIEventDispatcher(event_handler, app)` takes the app, and `dispatch(event)` takes no request. Neither takes a `platform` (removed in 0.34): the event's Platform is `result.platform`, the Platform that sent
 
 ### Schemas (`from wappa.schemas import ...`)
 
@@ -1236,7 +1237,7 @@ Platform Account (WABA), not a User. Consumers handle them in `process_system_we
 ### Lifespan (`from wappa.lifespan import ...`)
 
 - `wappa_runtime`, `WappaAppDep`, `DRAIN_STAGE_MIN_PRIORITY`
-- `SchedulingDep`, `OutboundRuntimeDep`, `PostgresSessionManagerDep`, `RedisManagerDep`, `SSEEventHubDep`, `MetaApplicationConfigDep`
+- `SchedulingDep`, `OutboundRuntimeDep`, `PostgresSessionManagerDep`, `RedisManagerDep`, `SSEEventHubDep`, `MetaApplicationConfigDep`, `InboxRuntimeDep`, `APIEventDispatcherDep`
 
 ### Scheduling (`from wappa.scheduling import ...`)
 

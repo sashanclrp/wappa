@@ -228,9 +228,8 @@ async def test_context_factory_uses_the_shared_builder_for_cron_and_external_pat
 
 async def test_api_event_dispatcher_binds_db_through_the_shared_builder() -> None:
     handler = _Handler()
-    dispatcher = APIEventDispatcher(handler)
     app = _app(_Resolver(), db=True)
-    request = SimpleNamespace(app=app)
+    dispatcher = APIEventDispatcher(handler, app)
     event = APIMessageEvent(
         message_type="text",
         recipient="573001234567",
@@ -242,7 +241,7 @@ async def test_api_event_dispatcher_binds_db_through_the_shared_builder() -> Non
         platform="whatsapp",
     )
 
-    bound = dispatcher._create_api_request_handler(event, request)  # type: ignore[arg-type]
+    bound = dispatcher._create_api_request_handler(event)
 
     assert bound.inbox_id == "111"
     assert bound.db is not None and bound.db_read is not None

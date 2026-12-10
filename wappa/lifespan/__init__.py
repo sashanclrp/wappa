@@ -10,6 +10,8 @@ for the resources a started runtime holds.
 """
 
 from wappa.core.factory.resources import (
+    APIEventDispatcherDep,
+    InboxRuntimeDep,
     MetaApplicationConfigDep,
     OutboundRuntimeDep,
     PostgresSessionManagerDep,
@@ -24,7 +26,9 @@ from wappa.core.factory.runtime_lifespan import (
 )
 
 __all__ = [
+    "APIEventDispatcherDep",
     "DRAIN_STAGE_MIN_PRIORITY",
+    "InboxRuntimeDep",
     "MetaApplicationConfigDep",
     "OutboundRuntimeDep",
     "PostgresSessionManagerDep",

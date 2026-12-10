@@ -15,7 +15,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException
 from fastapi.responses import PlainTextResponse
 
 from wappa.core.config.meta_application import MetaApplicationConfig
@@ -39,7 +39,7 @@ from wappa.domain.inbox.errors import (
     InboxMutationConflictError,
     InboxNotFoundError,
 )
-from wappa.platforms import PLATFORMS, PlatformEntry
+from wappa.platforms import PlatformEntry
 from wappa.schemas.core.types import PlatformType
 
 _UNAUTHORIZED_DETAIL = "Unauthorized"
@@ -61,7 +61,7 @@ class WebhookController:
 
     async def verify_webhook(
         self,
-        request: Request,
+        capabilities: RuntimeCapabilities,
         platform: str,
         hub_mode: str | None = None,
         hub_verify_token: str | None = None,
@@ -69,10 +69,10 @@ class WebhookController:
     ) -> PlainTextResponse:
         self.logger.info("Webhook verification request for platform: %s", platform)
 
-        self._platform_entry(request, platform)
+        self._platform_entry(capabilities, platform)
 
         if hub_mode == "subscribe" and hub_challenge:
-            config = self._meta_config(request)
+            config = self._meta_config(capabilities)
             expected = config.webhook_verify_token.get_secret_value()
             if not hub_verify_token or hub_verify_token != expected:
                 self.logger.error("Webhook verification token mismatch")
@@ -100,16 +100,16 @@ class WebhookController:
 
     async def process_webhook(
         self,
-        request: Request,
+        capabilities: RuntimeCapabilities,
         platform: str,
         *,
         body: bytes,
         signature: str | None,
     ) -> dict[str, str]:
-        platform_type, entry = self._platform_entry(request, platform)
+        platform_type, entry = self._platform_entry(capabilities, platform)
 
         # 1. Authenticate the exact bytes before anything else touches them.
-        config = self._meta_config(request)
+        config = self._meta_config(capabilities)
         authenticator = MetaCallbackAuthenticator(config.app_secret)
         if not authenticator.verify(body, signature):
             raise HTTPException(status_code=401, detail=_UNAUTHORIZED_DETAIL)
@@ -120,13 +120,12 @@ class WebhookController:
             await self._capture(payload, platform_type)
 
         # 3. Route, prove membership, build every Dispatch Context, then schedule.
-        dependencies = RuntimeCapabilities.from_app(request.app)
         try:
             deliveries = await entry.webhooks.route(
-                payload, dependencies.credential_resolver
+                payload, capabilities.credential_resolver
             )
             return await self.inbound_runtime.accept_webhook_batch(
-                deliveries=deliveries, dependencies=dependencies
+                deliveries=deliveries, dependencies=capabilities
             )
         except (
             PayloadRoutingError,
@@ -197,8 +196,8 @@ class WebhookController:
         return payload
 
     @staticmethod
-    def _meta_config(request: Request) -> MetaApplicationConfig:
-        config = getattr(request.app.state, "meta_application_config", None)
+    def _meta_config(capabilities: RuntimeCapabilities) -> MetaApplicationConfig:
+        config = capabilities.meta_application_config
         if not isinstance(config, MetaApplicationConfig):
             raise HTTPException(
                 status_code=503,
@@ -209,31 +208,28 @@ class WebhookController:
             )
         return config
 
-    @staticmethod
-    def platforms(request: Request) -> Mapping[PlatformType, PlatformEntry]:
-        """The app's Platform Registry (``PLATFORMS`` when built by hand)."""
-        return getattr(request.app.state, "platforms", None) or PLATFORMS
-
     def _platform_entry(
-        self, request: Request, platform: str
+        self, capabilities: RuntimeCapabilities, platform: str
     ) -> tuple[PlatformType, PlatformEntry]:
         """Resolve an installed Platform or answer 400; never fall through."""
         try:
             platform_type = PlatformType(platform.lower())
         except ValueError:
             platform_type = None
-        entry = self.platforms(request).get(platform_type) if platform_type else None
+        entry = capabilities.platforms.get(platform_type) if platform_type else None
         if platform_type is None or entry is None:
             raise HTTPException(
                 status_code=400, detail=f"Unsupported platform: {platform}"
             )
         return platform_type, entry
 
-    def get_health_status(self, request: Request) -> dict[str, Any]:
+    def get_health_status(
+        self, platforms: Mapping[PlatformType, PlatformEntry]
+    ) -> dict[str, Any]:
         handler = self.event_dispatcher.event_handler if self.event_dispatcher else None
         return {
             "controller": "healthy",
-            "supported_platforms": sorted(p.value for p in self.platforms(request)),
+            "supported_platforms": sorted(p.value for p in platforms),
             "event_dispatcher": {
                 "initialized": self.event_dispatcher is not None,
                 "event_handler": handler.__class__.__name__ if handler else None,

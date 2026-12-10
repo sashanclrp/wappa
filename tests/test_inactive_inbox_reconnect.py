@@ -16,6 +16,7 @@ from pydantic import SecretStr
 
 from wappa.api.controllers.webhook_controller import WebhookController
 from wappa.core.config.meta_application import MetaApplicationConfig
+from wappa.core.dispatch.context_builder import RuntimeCapabilities
 from wappa.core.events.event_dispatcher import WappaEventDispatcher
 from wappa.core.events.event_handler import WappaEventHandler
 from wappa.core.factory.inbox_assembly import InboxRuntimeConfiguration
@@ -206,7 +207,7 @@ async def _post(
 ) -> Any:
     body = json.dumps(payload).encode()
     result = await world.controller.process_webhook(
-        request=world.request,
+        capabilities=RuntimeCapabilities.from_app(world.request.app),
         platform="whatsapp",
         body=body,
         signature=signature or MetaCallbackAuthenticator(APP_SECRET).sign(body),

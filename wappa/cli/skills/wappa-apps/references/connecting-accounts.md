@@ -65,7 +65,7 @@ Embedded Signup coexistence numbers are already registered, so Wappa calls no `/
 
 ## Activate, persist, refresh, revoke
 
-Here `app` is the FastAPI app: `request.app` in a route, or `wappa.asgi` for the `Wappa` object.
+Here `app` is the started FastAPI app outside a request (`wappa.asgi` for the `Wappa` object). In a route, take `runtime: InboxRuntimeDep` (`from wappa.lifespan import InboxRuntimeDep`) instead of `request.app`; it is the same object as `app.state.inbox_runtime`.
 
 ```python
 runtime = app.state.inbox_runtime

@@ -2,7 +2,8 @@
 Universal webhook routes for the Wappa framework.
 
 Provides webhook endpoints that delegate accepted payloads to the Inbound Runtime.
-Routes handle only HTTP concerns while the controller adapts app-state dependencies.
+Routes handle only HTTP concerns; the started runtime reaches them through
+lifespan dependencies.
 """
 
 from typing import Any
@@ -11,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 
 from wappa.api.controllers import WebhookController
+from wappa.api.dependencies.runtime import RuntimeCapabilitiesDep
 from wappa.core.events import (
     WappaEventDispatcher,
     webhook_url_factory,
@@ -48,7 +50,7 @@ def create_webhook_router(event_dispatcher: WappaEventDispatcher) -> APIRouter:
 
     @router.get("/inboxes/{platform}")
     async def verify_webhook(
-        request: Request,
+        capabilities: RuntimeCapabilitiesDep,
         platform: str,
         hub_mode: str = Query(None, alias="hub.mode"),
         hub_verify_token: str = Query(None, alias="hub.verify_token"),
@@ -62,7 +64,7 @@ def create_webhook_router(event_dispatcher: WappaEventDispatcher) -> APIRouter:
         only; it never reads the Inbox Directory or the App Secret.
 
         Args:
-            request: FastAPI request object
+            capabilities: The started runtime's capabilities
             platform: The messaging platform (whatsapp, telegram, teams, instagram)
             hub_mode: Verification mode (usually "subscribe")
             hub_verify_token: Token provided by platform for verification
@@ -72,7 +74,7 @@ def create_webhook_router(event_dispatcher: WappaEventDispatcher) -> APIRouter:
             PlainTextResponse with challenge string if verification succeeds
         """
         return await webhook_controller.verify_webhook(
-            request=request,
+            capabilities=capabilities,
             platform=platform,
             hub_mode=hub_mode,
             hub_verify_token=hub_verify_token,
@@ -82,6 +84,7 @@ def create_webhook_router(event_dispatcher: WappaEventDispatcher) -> APIRouter:
     @router.post("/inboxes/{platform}")
     async def process_webhook(
         request: Request,
+        capabilities: RuntimeCapabilitiesDep,
         platform: str,
     ) -> dict[str, str]:
         """
@@ -93,7 +96,7 @@ def create_webhook_router(event_dispatcher: WappaEventDispatcher) -> APIRouter:
         """
         body = await request.body()
         return await webhook_controller.process_webhook(
-            request=request,
+            capabilities=capabilities,
             platform=platform,
             body=body,
             signature=request.headers.get(SIGNATURE_HEADER),
@@ -101,7 +104,7 @@ def create_webhook_router(event_dispatcher: WappaEventDispatcher) -> APIRouter:
 
     @router.get("/inboxes/{platform}/status")
     async def webhook_status(
-        request: Request,
+        capabilities: RuntimeCapabilitiesDep,
         platform: str,
     ) -> dict[str, Any]:
         """
@@ -110,7 +113,7 @@ def create_webhook_router(event_dispatcher: WappaEventDispatcher) -> APIRouter:
         Useful for debugging and monitoring webhook health.
 
         Args:
-            request: FastAPI request object
+            capabilities: The started runtime's capabilities
             platform: The messaging platform
 
         Returns:
@@ -125,10 +128,10 @@ def create_webhook_router(event_dispatcher: WappaEventDispatcher) -> APIRouter:
                 status_code=400, detail=f"Unsupported platform: {platform}"
             ) from exc
         webhook_url = webhook_url_factory.generate_webhook_url(platform_type)
-        installed_platforms = webhook_controller.platforms(request)
+        installed_platforms = capabilities.platforms
         installed = platform_type in installed_platforms
 
-        controller_status = webhook_controller.get_health_status(request)
+        controller_status = webhook_controller.get_health_status(installed_platforms)
 
         return {
             "status": "active" if installed else "adapter_not_installed",
@@ -141,7 +144,9 @@ def create_webhook_router(event_dispatcher: WappaEventDispatcher) -> APIRouter:
         }
 
     @router.get("/platforms")
-    async def list_supported_platforms(request: Request) -> dict[str, Any]:
+    async def list_supported_platforms(
+        capabilities: RuntimeCapabilitiesDep,
+    ) -> dict[str, Any]:
         """
         List all supported platforms and their webhook patterns.
 
@@ -149,7 +154,7 @@ def create_webhook_router(event_dispatcher: WappaEventDispatcher) -> APIRouter:
             Dict with all supported platforms and URL patterns
         """
         patterns = webhook_url_factory.get_supported_platforms()
-        installed_platforms = webhook_controller.platforms(request)
+        installed_platforms = capabilities.platforms
 
         return {
             "registered_platforms": list(patterns.keys()),

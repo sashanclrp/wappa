@@ -1,13 +1,14 @@
 ---
 checked_on: 2026-12-09
-checked_against: Wappa CHANGELOG.md (0.35.0) and docs/migration/0.35.0.md, v0.34.0-from-0.33.md, v0.34.1-from-0.34.0.md
-revision: 8
+checked_against: Wappa CHANGELOG.md (0.35.1) and docs/migration/0.35.1.md, 0.35.0.md, v0.34.0-from-0.33.md, v0.34.1-from-0.34.0.md
+revision: 9
 ---
 
 # Upgrading a Host to a new Wappa version
 
 ## Contents
 
+- Moving to 0.35.1
 - Moving to 0.35.0
 - Moving to 0.34.10
 - Moving to 0.34.9
@@ -79,6 +80,10 @@ Use Inbox-qualified `UserIdentity` from `user.identity(inbox_ref)`, `profile.ide
 
 The 0.34.6 addendum adds typed MessagePart.content for actual per-part structure (persist only accepted parts), plus Redis expiry due indexing/recovery. Keep Host idempotent fences; recovered events retain the existing hook/source and add metadata.recovered, original scheduled_for and generation execution_id. Old armed keys lack due entries and must be re-armed for recovery. Cancellation/rebind update pending metadata too, without changing trigger key names. See the scheduled-tasks skill's expiry reference.
 
+
+## Moving to 0.35.1
+
+Every Wappa route now takes the runtime from lifespan dependencies, so every Wappa route needs a started lifespan. Servers always start it; tests that used `TestClient(app)` without `with`, or `httpx.ASGITransport` alone, now get 500 (`DependencyScopeError`): use `with TestClient(app) as client:`. A test that builds its app by hand and fills `app.state` overrides `wappa_runtime` with a dependency that yields the app. API event dispatch takes no `Request`: drop `fastapi_request` from `fire_api_event`, `request` from `dispatch_api_message_event`, `fastapi_request_param` from `dispatch_message_event`, and the `Request` parameter routes added for it; replace `Depends(get_api_event_dispatcher)` with `api_dispatcher: APIEventDispatcherDep` (`wappa.lifespan`); replace `resolve_event_user_id(...)` with `await dispatcher.resolve_user_id(recipient, explicit_user_id, inbox_ref=...)`; build `APIEventDispatcher(handler, app)` and call `dispatch(event)`. A route using `rate_limit(...)` without `RateLimitPlugin` now fails startup. In your own routes replace `request.app.state.<x>` with the typed dependency (`InboxRuntimeDep` for `inbox_runtime`). See repository docs/migration/0.35.1.md.
 
 ## Moving to 0.35.0
 

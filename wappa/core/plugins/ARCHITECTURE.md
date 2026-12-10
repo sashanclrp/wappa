@@ -143,7 +143,8 @@ mode and Webhook ID never selects an Inbox. The deeper behavior lives in
 `RateLimitPlugin` is Wappa-owned local infrastructure, not a bring-your-own
 middleware adapter. It registers named `RateLimitProfile` objects on
 `app.state.wappa_rate_limiter` during startup. Individual API routes opt in by
-adding `Depends(rate_limit("profile_name"))`.
+adding `Depends(rate_limit("profile_name"))`, which receives the limiter as a
+lifespan dependency, so a route that uses it without the plugin fails startup.
 
 The limiter is intentionally in-process and fixed-window. It can key by client
 IP, by `inbox_id`, or by the pair of `inbox_id` and client IP. Distributed

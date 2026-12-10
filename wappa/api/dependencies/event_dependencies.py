@@ -1,19 +1,15 @@
 """
-Event dispatcher dependency injection for API routes.
+API event dispatch for Host routes.
 
-Provides access to the APIEventDispatcher for dispatching
-outgoing message events from API routes.
-
-Important: Pass the FastAPI Request object to dispatch functions to enable
-database session injection in process_api_message() handlers.
+Routes receive the ``APIEventDispatcher`` through ``APIEventDispatcherDep``
+(``None`` when the app has no event handler) and dispatch outgoing message
+events with ``dispatch_api_message_event``. The dispatcher carries the started
+runtime, so ``process_api_message()`` handlers get ``self.db`` without the
+route passing its ``Request``.
 """
 
-import logging
 from typing import TYPE_CHECKING
 
-from fastapi import Request
-
-from wappa.api.utils.event_decorators import resolve_event_user_id
 from wappa.core.events.api_event_dispatcher import APIEventDispatcher
 from wappa.core.logging.context import require_inbox_context
 from wappa.domain.events.api_message_event import APIMessageEvent
@@ -23,24 +19,6 @@ from wappa.schemas.core.types import PlatformType
 if TYPE_CHECKING:
     from wappa.domain.results import MessageResult
 
-logger = logging.getLogger(__name__)
-
-
-def get_api_event_dispatcher(request: Request) -> APIEventDispatcher | None:
-    """
-    Get API event dispatcher from app state.
-
-    The dispatcher is created during app startup with the registered event handler.
-    Returns None if no handler is registered (allows routes to skip event dispatch).
-
-    Args:
-        request: FastAPI request object
-
-    Returns:
-        APIEventDispatcher if registered, None otherwise
-    """
-    return getattr(request.app.state, "api_event_dispatcher", None)
-
 
 async def dispatch_api_message_event(
     dispatcher: APIEventDispatcher | None,
@@ -48,17 +26,13 @@ async def dispatch_api_message_event(
     result: "MessageResult",
     request_payload: dict,
     recipient: str,
-    request: Request,
     user_id: str | None = None,
 ) -> None:
     """
-    Fire-and-forget API event dispatch helper with database session support.
+    Fire-and-forget API event dispatch helper.
 
-    Creates an APIMessageEvent from the message result and dispatches it
-    asynchronously without blocking the API response.
-
-    Important: Pass the FastAPI `request` parameter to enable database session
-    injection in process_api_message() handlers. Without it, self.db will be None.
+    Creates an APIMessageEvent from the message result and dispatches it as
+    tracked background work without blocking the API response.
 
     Args:
         dispatcher: APIEventDispatcher or None (skips if None)
@@ -66,7 +40,7 @@ async def dispatch_api_message_event(
         result: MessageResult from the messenger
         request_payload: Original API request payload
         recipient: Recipient phone number
-        request: FastAPI Request for runtime and database dependencies
+        user_id: Canonical User id; resolved from ``recipient`` when omitted
 
     The event's Platform is ``result.platform``, the Platform that sent.
     """
@@ -74,12 +48,11 @@ async def dispatch_api_message_event(
         return
 
     inbox_id = require_inbox_context()
-
-    resolved_user_id = await resolve_event_user_id(
-        recipient=recipient,
-        explicit_user_id=user_id,
-        fastapi_request=request,
-        inbox_ref=InboxRef(platform=PlatformType(result.platform), inbox_id=inbox_id),
+    platform = PlatformType(result.platform)
+    resolved_user_id = await dispatcher.resolve_user_id(
+        recipient,
+        user_id,
+        inbox_ref=InboxRef(platform=platform, inbox_id=inbox_id),
     )
 
     event = APIMessageEvent(
@@ -92,21 +65,6 @@ async def dispatch_api_message_event(
         response_error=result.error,
         meta_response=getattr(result, "raw_response", None),
         inbox_id=inbox_id,
-        platform=PlatformType(result.platform).value,
+        platform=platform.value,
     )
-
-    tracker = getattr(request.app.state, "background_work_tracker", None)
-    if tracker is None:
-        raise RuntimeError(
-            "BackgroundWorkTracker not available — cannot dispatch API event "
-            "outside framework lifecycle"
-        )
-    if tracker.is_draining:
-        logger.warning("API event dispatch skipped: runtime is draining")
-        return
-    dispatch_coro = dispatcher.dispatch(event, request)
-    try:
-        tracker.track(dispatch_coro, name="api_event_dispatch")
-    except RuntimeError:
-        dispatch_coro.close()
-        logger.warning("API event dispatch skipped: runtime is draining")
+    dispatcher.submit(event)

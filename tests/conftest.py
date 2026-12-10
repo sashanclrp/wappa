@@ -33,6 +33,15 @@ for _key, _value in _TEST_ENV_DEFAULTS.items():
 
 
 @pytest.fixture(autouse=True)
+def _close_started_clients():
+    """Stop the lifespans ``started_app.started`` entered during the test."""
+    from started_app import close_started
+
+    yield
+    close_started()
+
+
+@pytest.fixture(autouse=True)
 def _fresh_rate_governor():
     """Rate-limit state is process-wide: give every test its own, unpaced."""
     from wappa.resilience.rate_limits import (

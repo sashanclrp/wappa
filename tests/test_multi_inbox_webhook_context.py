@@ -377,7 +377,10 @@ async def _process(
         body, computed = _signed(payload)
         sig = computed if signature == "valid" else signature
     return await controller.process_webhook(
-        request=request, platform="whatsapp", body=body, signature=sig
+        capabilities=RuntimeCapabilities.from_app(request.app),
+        platform="whatsapp",
+        body=body,
+        signature=sig,
     )
 
 

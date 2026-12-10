@@ -9,17 +9,16 @@ The two requests gate on the Inbox's ``IUserDataRequests`` capability
 (WhatsApp today); another Platform answers 501.
 """
 
-from fastapi import Depends, Request
+from fastapi import Depends
 from pydantic import Field
 
-from wappa.api.dependencies.event_dependencies import get_api_event_dispatcher
 from wappa.api.dependencies.inbox_context import (
     get_inbox_messenger,
     requires_capability,
 )
 from wappa.api.routes.families import RouteFamily
 from wappa.api.utils import direct_target, dispatch_message_event, map_send_errors
-from wappa.core.events.api_event_dispatcher import APIEventDispatcher
+from wappa.core.factory.resources import APIEventDispatcherDep
 from wappa.domain.interfaces.messaging_interface import IMessenger
 from wappa.domain.interfaces.user_data_requests import IUserDataRequests
 from wappa.domain.results import MessageResult
@@ -80,9 +79,8 @@ class ContactRequestRequest(ContactRequestMessage):
 @dispatch_message_event()
 async def send_contact_card(
     request: ContactRequest,
-    fastapi_request: Request,
+    api_dispatcher: APIEventDispatcherDep,
     messenger: IMessenger = Depends(get_inbox_messenger),
-    api_dispatcher: APIEventDispatcher | None = Depends(get_api_event_dispatcher),
 ) -> MessageResult:
     return await messenger.send_contact(
         contacts=request.contacts,
@@ -96,9 +94,8 @@ async def send_contact_card(
 @dispatch_message_event()
 async def send_location_message(
     request: LocationRequest,
-    fastapi_request: Request,
+    api_dispatcher: APIEventDispatcherDep,
     messenger: IMessenger = Depends(get_inbox_messenger),
-    api_dispatcher: APIEventDispatcher | None = Depends(get_api_event_dispatcher),
 ) -> MessageResult:
     return await messenger.send_location(
         latitude=request.latitude,
@@ -115,10 +112,9 @@ async def send_location_message(
 @dispatch_message_event()
 async def send_location_request_message(
     request: LocationRequestRequest,
-    fastapi_request: Request,
+    api_dispatcher: APIEventDispatcherDep,
     messenger: IMessenger = Depends(get_inbox_messenger),
     requests: IUserDataRequests = Depends(requires_capability(IUserDataRequests)),
-    api_dispatcher: APIEventDispatcher | None = Depends(get_api_event_dispatcher),
 ) -> MessageResult:
     return await requests.send_location_request(
         body=request.body,
@@ -132,10 +128,9 @@ async def send_location_request_message(
 @dispatch_message_event()
 async def send_contact_request_message(
     request: ContactRequestRequest,
-    fastapi_request: Request,
+    api_dispatcher: APIEventDispatcherDep,
     messenger: IMessenger = Depends(get_inbox_messenger),
     requests: IUserDataRequests = Depends(requires_capability(IUserDataRequests)),
-    api_dispatcher: APIEventDispatcher | None = Depends(get_api_event_dispatcher),
 ) -> MessageResult:
     return await requests.send_contact_request(
         body=request.body,

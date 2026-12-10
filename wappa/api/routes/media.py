@@ -11,10 +11,9 @@ WhatsApp's media limits are a WhatsApp extension route
 (``GET /api/whatsapp/media/limits``).
 """
 
-from fastapi import Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 
-from wappa.api.dependencies.event_dependencies import get_api_event_dispatcher
 from wappa.api.dependencies.inbox_context import (
     get_inbox_messenger,
     requires_capability,
@@ -30,7 +29,7 @@ from wappa.api.utils import (
     map_send_errors,
     raise_if_rate_limited,
 )
-from wappa.core.events.api_event_dispatcher import APIEventDispatcher
+from wappa.core.factory.resources import APIEventDispatcherDep
 from wappa.domain.interfaces.conversation_capabilities import ReadOutcome
 from wappa.domain.interfaces.media_library import IMediaLibrary
 from wappa.domain.interfaces.messaging_interface import IMessenger
@@ -116,9 +115,8 @@ async def upload_media(
 @dispatch_message_event()
 async def send_image_message(
     request: ImageMessage,
-    fastapi_request: Request,
+    api_dispatcher: APIEventDispatcherDep,
     messenger: IMessenger = Depends(get_inbox_messenger),
-    api_dispatcher: APIEventDispatcher | None = Depends(get_api_event_dispatcher),
 ) -> MessageResult:
     """Send an image on the path Platform, with an optional caption.
 
@@ -143,9 +141,8 @@ async def send_image_message(
 @dispatch_message_event()
 async def send_video_message(
     request: VideoMessage,
-    fastapi_request: Request,
+    api_dispatcher: APIEventDispatcherDep,
     messenger: IMessenger = Depends(get_inbox_messenger),
-    api_dispatcher: APIEventDispatcher | None = Depends(get_api_event_dispatcher),
 ) -> MessageResult:
     """Send a video on the path Platform, with an optional caption.
 
@@ -176,9 +173,8 @@ async def send_video_message(
 @dispatch_message_event()
 async def send_audio_message(
     request: AudioMessage,
-    fastapi_request: Request,
+    api_dispatcher: APIEventDispatcherDep,
     messenger: IMessenger = Depends(get_inbox_messenger),
-    api_dispatcher: APIEventDispatcher | None = Depends(get_api_event_dispatcher),
 ) -> MessageResult:
     """Send audio on the path Platform; audio has no caption."""
     return await messenger.send_audio(
@@ -200,9 +196,8 @@ async def send_audio_message(
 @dispatch_message_event()
 async def send_document_message(
     request: DocumentMessage,
-    fastapi_request: Request,
+    api_dispatcher: APIEventDispatcherDep,
     messenger: IMessenger = Depends(get_inbox_messenger),
-    api_dispatcher: APIEventDispatcher | None = Depends(get_api_event_dispatcher),
 ) -> MessageResult:
     """Send a document on the path Platform, with optional filename and caption.
 
@@ -235,9 +230,8 @@ async def send_document_message(
 @dispatch_message_event()
 async def send_sticker_message(
     request: StickerMessage,
-    fastapi_request: Request,
+    api_dispatcher: APIEventDispatcherDep,
     messenger: IMessenger = Depends(get_inbox_messenger),
-    api_dispatcher: APIEventDispatcher | None = Depends(get_api_event_dispatcher),
 ) -> MessageResult:
     """Send a sticker on the path Platform; stickers take no caption.
 

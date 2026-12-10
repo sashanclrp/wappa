@@ -11,6 +11,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from pydantic import SecretStr
+from started_app import started_async, stub_runtime
 
 import wappa.api.controllers.webhook_controller as webhook_controller
 from wappa.api.routes.webhooks import create_webhook_router
@@ -193,7 +194,7 @@ class _Handler(WappaEventHandler):
 
 
 def _app() -> FastAPI:
-    app = FastAPI()
+    app = stub_runtime(FastAPI())
     resolver = SettingsInboxCredentialResolver(
         access_token=SecretStr("test-token"),
         phone_number_id="123",
@@ -220,9 +221,7 @@ async def _post(app: FastAPI, body: bytes, *, signed: bool = True) -> httpx.Resp
         headers[SIGNATURE_HEADER] = MetaCallbackAuthenticator(APP_SECRET).sign(body)
     app.state.session_lifecycle = SessionLifecycle(httpx.AsyncClient())
     try:
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
-        ) as client:
+        async with started_async(app, base_url="http://testserver") as client:
             response = await client.post(
                 "/webhook/inboxes/whatsapp", content=body, headers=headers
             )

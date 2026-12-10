@@ -7,6 +7,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from pydantic import SecretStr, ValidationError
+from started_app import started_async, stub_runtime
 
 import wappa.core.inbound.runtime as inbound_runtime
 from wappa import WappaEventHandler
@@ -135,7 +136,7 @@ async def test_real_http_callback_routes_each_user_and_does_not_reply_to_echo_or
         resolver = Resolver()
         handler = Echo()
         tracker = BackgroundWorkTracker()
-        app = FastAPI()
+        app = stub_runtime(FastAPI())
         app.include_router(create_webhook_router(WappaEventDispatcher(handler)))
         app.state.meta_application_config = MetaApplicationConfig(
             app_secret=SECRET, webhook_verify_token=SecretStr("verify")
@@ -145,9 +146,7 @@ async def test_real_http_callback_routes_each_user_and_does_not_reply_to_echo_or
         app.state.background_work_tracker = tracker
         app.state.messenger_middleware = []
         app.state.wappa_cache_type = "memory"
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app), base_url="http://test"
-        ) as client:
+        async with started_async(app, base_url="http://test") as client:
             path = "/webhook/inboxes/instagram"
             challenge = await client.get(
                 path,

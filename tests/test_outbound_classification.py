@@ -409,15 +409,12 @@ async def test_route_layer_labels_events_from_the_payload_it_received(
 ) -> None:
     """The decorator no longer restates a family the payload already carries."""
     from wappa.api.utils.event_decorators import dispatch_message_event
+    from wappa.core.events.api_event_dispatcher import APIEventDispatcher
     from wappa.core.logging.context import clear_request_context, set_request_context
     from wappa.domain.results import MessageResult
 
     labels: list[str] = []
     pending: list[object] = []
-
-    class Dispatcher:
-        async def dispatch(self, event: object, request: object) -> None:
-            labels.append(event.message_type)  # type: ignore[attr-defined]
 
     class Tracker:
         is_draining = False
@@ -432,8 +429,10 @@ async def test_route_layer_labels_events_from_the_payload_it_received(
     class App:
         state = State()
 
-    class Req:
-        app = App()
+    class Dispatcher(APIEventDispatcher):
+        async def dispatch(self, event: object) -> dict:  # type: ignore[override]
+            labels.append(event.message_type)  # type: ignore[attr-defined]
+            return {"success": True}
 
     @dispatch_message_event()
     async def send(**kwargs: object) -> MessageResult:
@@ -443,7 +442,10 @@ async def test_route_layer_labels_events_from_the_payload_it_received(
 
     set_request_context(inbox_id="inbox-test")
     try:
-        await send(request=payload, fastapi_request=Req(), api_dispatcher=Dispatcher())
+        await send(
+            request=payload,
+            api_dispatcher=Dispatcher(None, App()),  # type: ignore[arg-type]
+        )
         for coro in pending:
             await coro  # type: ignore[misc]
     finally:

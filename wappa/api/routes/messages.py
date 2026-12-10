@@ -7,9 +7,8 @@ Text keeps WhatsApp's length limit; Instagram splits a longer text into
 several messages.
 """
 
-from fastapi import Depends, Request
+from fastapi import Depends
 
-from wappa.api.dependencies.event_dependencies import get_api_event_dispatcher
 from wappa.api.dependencies.inbox_context import get_inbox_messenger
 from wappa.api.routes.families import RouteFamily
 from wappa.api.utils import (
@@ -17,7 +16,7 @@ from wappa.api.utils import (
     dispatch_message_event,
     map_send_errors,
 )
-from wappa.core.events.api_event_dispatcher import APIEventDispatcher
+from wappa.core.factory.resources import APIEventDispatcherDep
 from wappa.domain.interfaces.messaging_interface import IMessenger
 from wappa.domain.results import MessageResult
 from wappa.schemas.requests.basic_models import (
@@ -51,9 +50,8 @@ send_router = _family.router()
 @dispatch_message_event()
 async def send_text_message(
     request: BasicTextMessage,
-    fastapi_request: Request,
+    api_dispatcher: APIEventDispatcherDep,
     messenger: IMessenger = Depends(get_inbox_messenger),
-    api_dispatcher: APIEventDispatcher | None = Depends(get_api_event_dispatcher),
 ) -> MessageResult:
     """Send text to the request's User on the path Inbox."""
     return await messenger.send_text(

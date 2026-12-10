@@ -66,32 +66,18 @@ class WappaEventHandler(
         - process_message(): Webhook handler - self.db always available
         - process_status(): Webhook handler - self.db always available
         - process_error(): Webhook handler - self.db always available
-        - process_api_message(): API event handler - self.db available when FastAPI Request
-                                 is passed to the dispatcher (see note below)
+        - process_api_message(): API event handler - self.db always available
         - process_scheduled_event(): Scheduled lane - self.db always available
 
         Note for process_api_message():
-            For self.db to be available in process_api_message(), API routes must pass
-            the FastAPI Request object to the event dispatch functions. Example:
+            The ``APIEventDispatcher`` a route receives from
+            ``APIEventDispatcherDep`` carries the started runtime, so no route
+            passes its ``Request``:
 
-            # Using dispatch_api_message_event:
-            await dispatch_api_message_event(
-                dispatcher, message_type, result, payload, recipient,
-                request=fastapi_request  # Pass Request for DB access
-            )
-
-            # Using fire_api_event:
-            fire_api_event(
-                dispatcher, message_type, result, payload, recipient,
-                fastapi_request=request  # Pass Request for DB access
-            )
-
-            # Using @dispatch_message_event decorator:
             @dispatch_message_event("text")
             async def send_text(
                 request: TextMessage,
-                fastapi_request: Request,  # Include Request parameter
-                api_dispatcher: APIEventDispatcher = Depends(get_api_event_dispatcher),
+                api_dispatcher: APIEventDispatcherDep,
             ):
                 ...
 

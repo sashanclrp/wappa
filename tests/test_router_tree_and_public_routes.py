@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import httpx
 import pytest
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.routing import iter_route_contexts
+from started_app import started_async
 
 from wappa.core.auth.middleware import AuthMiddleware
 from wappa.core.auth.strategies.bearer_token import BearerTokenStrategy
@@ -66,9 +66,7 @@ async def test_public_mount_does_not_exempt_protected_siblings() -> None:
     async def admin() -> dict[str, bool]:
         return {"ok": True}
 
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
-    ) as client:
+    async with started_async(app, base_url="http://testserver") as client:
         assert (await client.get("/public/hooks/ping")).status_code == 200
         for path in ("/private/hooks/ping", "/public/admin", "/public/hooks-admin"):
             assert (await client.get(path)).status_code == 401
@@ -145,10 +143,7 @@ async def test_auth_middleware_skips_public_route_prefixes() -> None:
     app.include_router(public_router)
     app.include_router(protected_router)
 
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app),
-        base_url="http://testserver",
-    ) as client:
+    async with started_async(app, base_url="http://testserver") as client:
         public_resp = await client.get("/webhook/test")
         protected_resp = await client.get("/api/data")
         authed_resp = await client.get(

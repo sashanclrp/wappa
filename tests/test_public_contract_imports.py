@@ -53,6 +53,8 @@ PUBLIC_IMPORTS: dict[str, tuple[str, ...]] = {
         "RedisManagerDep",
         "SSEEventHubDep",
         "MetaApplicationConfigDep",
+        "InboxRuntimeDep",
+        "APIEventDispatcherDep",
     ),
     "wappa.core.security": (
         "CredentialCodec",

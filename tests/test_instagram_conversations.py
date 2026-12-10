@@ -13,6 +13,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from pydantic import BaseModel, SecretStr
+from started_app import started_async, stub_runtime
 
 from wappa import WappaEventHandler
 from wappa.api.routes.webhooks import create_webhook_router
@@ -490,7 +491,7 @@ class Recorder(WappaEventHandler):
 
 
 def _app(handler, resolver, registry=None):
-    app = FastAPI()
+    app = stub_runtime(FastAPI())
     app.include_router(
         create_webhook_router(WappaEventDispatcher(handler, field_registry=registry))
     )
@@ -512,9 +513,7 @@ async def _post(app, payload, *, sign=True):
         transport=httpx.MockTransport(lambda r: httpx.Response(500))
     ) as provider:
         app.state.session_lifecycle = SessionLifecycle(provider)
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app), base_url="http://t"
-        ) as client:
+        async with started_async(app, base_url="http://t") as client:
             body = json.dumps(payload).encode()
             headers = (
                 {"X-Hub-Signature-256": MetaCallbackAuthenticator(SECRET).sign(body)}

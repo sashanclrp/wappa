@@ -29,11 +29,13 @@ Wappa's HTTP edge: the Meta webhook callback and the optional Messaging HTTP API
 
 Shared route modules live in `wappa/api/routes/` (`messages.py`, `media.py`, `interactive.py`, `specialized.py`, `templates.py`, `state_handlers.py`) and `wappa/api/routes/conversations.py` (comments, post and history reads, private reply). A module that mixes capability groups mints one router per group from `RouteFamily` in `wappa/api/routes/families.py`, so the group is decided at the decorator. `wappa/api/routes/__init__.py` exports `create_messaging_router` and `health_router`.
 
+Routes reach the runtime only through lifespan dependencies, never through `request.app` or `app.state`: `RuntimeCapabilitiesDep`, `InboxRuntimeDep` and `BackgroundWorkTrackerDep` (`wappa/api/dependencies/runtime.py`, the one module here that reads `app.state`), and the public `OutboundRuntimeDep`, `SSEEventHubDep` and `APIEventDispatcherDep` (`wappa.lifespan`). FastAPI resolves them once at startup, after every startup hook (ADR-0027), so every route needs a started lifespan. `tests/test_lifespan_dependencies.py` fails if a module under `wappa/api/` reads `app.state`.
+
 Only the WhatsApp extension router lives in `wappa/api/routes/whatsapp/`: `validators.py` (`POST /specialized/validate-contact`, `/validate-coordinates`), `template_info.py` (`/templates/info*`, `/templates/limits`) and `health.py` (`GET /health`: platform, inbox_id, api_version). `wappa/api/routes/whatsapp/__init__.py` mounts them on `whatsapp_extension_router`, whose one router dependency `whatsapp_only` (`wappa/api/dependencies/whatsapp_dependencies.py`) answers 501 under any other Platform's path before any Inbox lookup; it is the only Platform-name gate in the HTTP API. Its client comes from `get_whatsapp_client` in the same module, built from `InboxExecutionContext.credentials`; the shared context imports no Platform client.
 
 ## Inbox selection
 
-`wappa/api/dependencies/inbox_context.py` owns it. The router-level `route_platform` dependency validates `{platform}` against the app's Platform Registry table (`app.state.platforms`, else `wappa.platforms.PLATFORMS`) and answers 404 for anything else; OpenAPI documents the installed set (`whatsapp`, `instagram`). `select_inbox_ref` builds `InboxRef(path platform, X-Wappa-Inbox-ID)`; without the header it falls back to the legacy default Inbox only when that Inbox is on the path's Platform, else 400. `get_inbox_execution_context` resolves the active record once per request (unknown → 404, directory failures → 503) and returns the shared `InboxExecutionContext`. Send routes take `get_inbox_messenger`, which builds the Inbox's own Messenger through `OutboundRuntime`, so app Messenger middleware runs on API sends. Host authentication runs first; the header selects scope and grants nothing.
+`wappa/api/dependencies/inbox_context.py` owns it. The router-level `route_platform` dependency validates `{platform}` against the app's Platform Registry table (`RuntimeCapabilities.platforms`) and answers 404 for anything else; OpenAPI documents the installed set (`whatsapp`, `instagram`). `select_inbox_ref` builds `InboxRef(path platform, X-Wappa-Inbox-ID)`; without the header it falls back to the legacy default Inbox only when that Inbox is on the path's Platform, else 400. `get_inbox_execution_context` resolves the active record once per request (unknown → 404, directory failures → 503) and returns the shared `InboxExecutionContext`. Send routes take `get_inbox_messenger`, which builds the Inbox's own Messenger through `OutboundRuntime`, so app Messenger middleware runs on API sends. Host authentication runs first; the header selects scope and grants nothing.
 
 ## Capability gates and status mapping (ADR-0024)
 
@@ -47,7 +49,7 @@ Only the WhatsApp extension router lives in `wappa/api/routes/whatsapp/`: `valid
 
 ## Event tracking
 
-`dispatch_message_event` in `wappa/api/utils/event_decorators.py` decorates send routes: after the route returns a `MessageResult`, it builds an `APIMessageEvent` and submits `APIEventDispatcher` work (`process_api_message`) through `BackgroundWorkTracker`. The event's Platform is `result.platform`, the Platform that sent; the decorator takes none. The message-type label comes from `classify_outbound_payload` (`wappa/messaging/classification.py`) unless a route passes one. `map_send_errors` sits above it, so a failed result is still recorded (`response_success=False`) before the route answers its error status. The dispatcher comes from `get_api_event_dispatcher` in `wappa/api/dependencies/event_dependencies.py`.
+`dispatch_message_event` in `wappa/api/utils/event_decorators.py` decorates send routes: after the route returns a `MessageResult`, it builds an `APIMessageEvent` and submits `APIEventDispatcher` work (`process_api_message`) through `BackgroundWorkTracker`. The event's Platform is `result.platform`, the Platform that sent; the decorator takes none. The message-type label comes from `classify_outbound_payload` (`wappa/messaging/classification.py`) unless a route passes one. `map_send_errors` sits above it, so a failed result is still recorded (`response_success=False`) before the route answers its error status. The dispatcher comes from `APIEventDispatcherDep` (`wappa.lifespan`); it carries the started runtime, so routes pass it no `Request`.
 
 ## Request models
 
@@ -62,11 +64,14 @@ Only the WhatsApp extension router lives in `wappa/api/routes/whatsapp/`: `valid
 - `tests/test_outbound_route_composition.py`: which URLs each profile and override mounts.
 - `tests/test_api_event_tracking.py`: API events submit through `BackgroundWorkTracker`.
 - `tests/test_inbox_execution_context.py`: header, legacy default and failure classes.
+- `tests/test_lifespan_dependencies.py`: routes need a started lifespan; nothing under `wappa/api/` reads `app.state`.
+
+Tests serve apps through `tests/started_app.py`: `started(app)` and `started_async(app)` run the lifespan, and `stub_runtime(app)` lets an app the test built by hand count as started.
 
 ## Adding a route
 
 1. Pick its capability group; mint its router from the module's `RouteFamily` and include it in the matching branch of `create_messaging_router`. A route that exists only on WhatsApp and has no capability interface goes on the WhatsApp extension router in `wappa/api/routes/whatsapp/` instead, behind its existing gate. A new group needs a `MessagingRouteCapabilities` field, both profiles, `resolve_capabilities`, the `create_messaging_router` and `Wappa` parameters, and an ADR-0024 review.
-2. Depend on `get_inbox_messenger`, `requires_capability(kind)` or `get_inbox_execution_context`; never build a Messenger or client by hand.
+2. Depend on `get_inbox_messenger`, `requires_capability(kind)` or `get_inbox_execution_context`; never build a Messenger or client by hand. Anything else from the runtime comes from a lifespan dependency, never `request.app`.
 3. Use a `DeliveryRequest` subclass for sends and build the target with `direct_target(messenger, request)`; the handler body is the one Messenger call.
 4. Decorate send routes with `@map_send_errors("<operation>")` above `@dispatch_message_event()`, and teach `classify_outbound_payload` any new request model.
 5. Cover it in `tests/test_platform_messaging_api.py` and, for a new group, `tests/test_outbound_route_composition.py`; update `docs/public-contract.md` and `CHANGELOG.md`.

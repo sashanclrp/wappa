@@ -3,6 +3,7 @@ from __future__ import annotations
 import httpx
 import pytest
 from fastapi import Depends, FastAPI
+from started_app import started_async, stub_runtime
 
 from wappa.core.plugins import RateLimitProfile, rate_limit
 from wappa.core.plugins.rate_limit_plugin import LocalRateLimiter
@@ -50,15 +51,16 @@ async def test_rate_limit_unknown_profile_is_configuration_error() -> None:
 
 @pytest.mark.asyncio
 async def test_rate_limit_missing_plugin_is_configuration_error() -> None:
-    app = FastAPI()
+    app = stub_runtime(FastAPI())
 
     @app.get("/items/{inbox_id}", dependencies=[Depends(rate_limit("api"))])
     async def endpoint(inbox_id: str) -> dict[str, str]:
         return {"inbox_id": inbox_id}
 
-    async with _client(app) as client:
-        with pytest.raises(RuntimeError, match="RateLimitPlugin is not configured"):
-            await client.get("/items/inbox-1")
+    # A route that uses rate_limit(...) fails startup, not its first request.
+    with pytest.raises(RuntimeError, match="install RateLimitPlugin"):
+        async with _client(app):
+            pass
 
 
 @pytest.mark.asyncio
@@ -85,7 +87,7 @@ async def test_rate_limit_can_key_by_inbox_id() -> None:
 
 @pytest.mark.asyncio
 async def test_rate_limit_uses_canonical_inbox_header_not_url_shape() -> None:
-    app = FastAPI()
+    app = stub_runtime(FastAPI())
     app.state.wappa_rate_limiter = LocalRateLimiter(
         [RateLimitProfile("api", limit=1, window_seconds=60, key_by="inbox_id")]
     )
@@ -106,7 +108,7 @@ async def test_rate_limit_uses_canonical_inbox_header_not_url_shape() -> None:
 
 @pytest.mark.asyncio
 async def test_rate_limit_profiles_have_independent_windows() -> None:
-    app = FastAPI()
+    app = stub_runtime(FastAPI())
     app.state.wappa_rate_limiter = LocalRateLimiter(
         [
             RateLimitProfile("one", limit=1, window_seconds=60),
@@ -135,7 +137,7 @@ async def test_rate_limit_profiles_have_independent_windows() -> None:
 
 
 async def _app_with_route(profile_name: str, *profiles: RateLimitProfile) -> FastAPI:
-    app = FastAPI()
+    app = stub_runtime(FastAPI())
     app.state.wappa_rate_limiter = LocalRateLimiter(list(profiles))
 
     @app.get("/items/{inbox_id}", dependencies=[Depends(rate_limit(profile_name))])
@@ -146,7 +148,4 @@ async def _app_with_route(profile_name: str, *profiles: RateLimitProfile) -> Fas
 
 
 def _client(app: FastAPI) -> httpx.AsyncClient:
-    return httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app),
-        base_url="http://testserver",
-    )
+    return started_async(app, base_url="http://testserver")

@@ -1,18 +1,18 @@
 """Shared discovery and limits under /api/{platform}, using static Platform adapter facts."""
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends
 
 from wappa.api.dependencies.inbox_context import route_platform
+from wappa.api.dependencies.runtime import RuntimeCapabilitiesDep
 from wappa.domain.messenger_discovery import MessengerDiscovery
-from wappa.platforms import PLATFORMS
 from wappa.schemas.core.types import PlatformType
 
 
 def platform_discovery(
-    request: Request, platform: PlatformType = Depends(route_platform)
+    capabilities: RuntimeCapabilitiesDep,
+    platform: PlatformType = Depends(route_platform),
 ) -> MessengerDiscovery:
-    platforms = getattr(request.app.state, "platforms", None) or PLATFORMS
-    return platforms[platform].discovery
+    return capabilities.platforms[platform].discovery
 
 
 router = APIRouter(tags=["Messaging - Discovery"])

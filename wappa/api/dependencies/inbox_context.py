@@ -10,6 +10,10 @@ The Platform comes from the route path (``/api/{platform}/...``; a route
 without it is a wiring error), so the header carries only the native
 identifier. Resolution happens once per request and the result is
 shared by every dependency in the route through FastAPI's dependency cache.
+
+The runtime parts come from lifespan dependencies (``wappa.api.dependencies.
+runtime`` and ``wappa.lifespan``), never from ``request.app``: these routes
+need a started lifespan.
 """
 
 from __future__ import annotations
@@ -20,6 +24,8 @@ from typing import TYPE_CHECKING, Annotated, Any, Final
 
 from fastapi import Depends, Header, HTTPException, Path, Request
 
+from wappa.api.dependencies.runtime import RuntimeCapabilitiesDep
+from wappa.core.factory.resources import InboxRuntimeDep, OutboundRuntimeDep
 from wappa.core.logging.context import set_request_context
 from wappa.core.logging.logger import get_logger
 from wappa.domain.inbox.errors import (
@@ -40,10 +46,10 @@ from wappa.schemas.core.types import PlatformType
 
 if TYPE_CHECKING:
     import httpx
-    from fastapi import FastAPI
 
     from wappa.core.factory.inbox_assembly import InboxRuntimeConfiguration
     from wappa.domain.interfaces.messaging_interface import IMessenger
+    from wappa.messaging.outbound_runtime import OutboundRuntime
     from wappa.messaging.template_transport import InboxTemplateTransport
 
 INBOX_ID_HEADER: Final[str] = "X-Wappa-Inbox-ID"
@@ -55,13 +61,8 @@ INBOX_HEADER_DESCRIPTION: Final[str] = (
 )
 
 
-def _installed_platforms(request: Request) -> Mapping[PlatformType, object]:
-    """The app's Platform Registry table (``PLATFORMS`` when built by hand)."""
-    return getattr(request.app.state, "platforms", None) or PLATFORMS
-
-
 async def route_platform(
-    request: Request,
+    capabilities: RuntimeCapabilitiesDep,
     platform: Annotated[
         str,
         Path(
@@ -72,21 +73,25 @@ async def route_platform(
     ],
 ) -> PlatformType:
     """Router-level dependency: validates and documents ``{platform}``."""
-    return _installed_platform(request, platform)
+    return _installed_platform(capabilities.platforms, platform)
 
 
-def _installed_platform(request: Request, raw: str) -> PlatformType:
+def _installed_platform(
+    platforms: Mapping[PlatformType, object], raw: str
+) -> PlatformType:
     """``raw`` as an installed Platform of this app, else 404."""
     try:
         platform = PlatformType(raw)
     except ValueError:
         platform = None
-    if platform is None or platform not in _installed_platforms(request):
+    if platform is None or platform not in platforms:
         raise HTTPException(status_code=404, detail=f"Unsupported Platform: {raw}")
     return platform
 
 
-def _request_platform(request: Request) -> PlatformType:
+def _request_platform(
+    request: Request, platforms: Mapping[PlatformType, object]
+) -> PlatformType:
     raw = request.path_params.get("platform")
     if raw is None:
         raise HTTPException(
@@ -96,7 +101,7 @@ def _request_platform(request: Request) -> PlatformType:
                 "under /api/{platform}"
             ),
         )
-    return _installed_platform(request, raw)
+    return _installed_platform(platforms, raw)
 
 
 @dataclass(frozen=True)
@@ -136,42 +141,21 @@ class InboxExecutionContext:
         """
         return self._credentials
 
-    def template_transport(self, app: FastAPI) -> InboxTemplateTransport:
+    def template_transport(self, outbound: OutboundRuntime) -> InboxTemplateTransport:
         """Return this Inbox's Template transport, reusing resolved credentials.
 
-        Routes call this instead of ``OutboundRuntime.from_app(app).templates(...)``
-        so an Inbox-dependent request resolves the directory exactly once.
+        Routes call this instead of ``outbound.templates(inbox_ref)`` so an
+        Inbox-dependent request resolves the directory exactly once.
         """
-        from wappa.messaging.outbound_runtime import OutboundRuntime
+        return outbound.templates(self.inbox_ref, credentials=self._credentials)
 
-        return OutboundRuntime.from_app(app).templates(
-            self.inbox_ref, credentials=self._credentials
-        )
-
-    async def messenger(self, app: FastAPI) -> IMessenger:
+    async def messenger(self, outbound: OutboundRuntime) -> IMessenger:
         """This Inbox's Messenger for its own Platform, with app middleware.
 
         Built by ``OutboundRuntime`` (the same path as Host-initiated sends),
         reusing the credentials this request already resolved.
         """
-        from wappa.messaging.outbound_runtime import OutboundRuntime
-
-        return await OutboundRuntime.from_app(app).messenger(
-            self.inbox_ref, credentials=self._credentials
-        )
-
-
-def _runtime(request: Request) -> InboxRuntimeConfiguration:
-    runtime = getattr(request.app.state, "inbox_runtime", None)
-    if runtime is None:
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                "Inbox routing is not configured; build the application through "
-                "Wappa or WappaBuilder before serving Inbox-dependent routes"
-            ),
-        )
-    return runtime  # type: ignore[no-any-return]
+        return await outbound.messenger(self.inbox_ref, credentials=self._credentials)
 
 
 InboxIdHeader = Annotated[
@@ -190,14 +174,18 @@ OpenAPI schema of every Inbox-dependent route.
 """
 
 
-def select_inbox_ref(request: Request, header_value: str | None = None) -> InboxRef:
+def select_inbox_ref(
+    request: Request,
+    runtime: InboxRuntimeConfiguration,
+    platforms: Mapping[PlatformType, object],
+    header_value: str | None = None,
+) -> InboxRef:
     """Read the header (or the legacy default) without touching the directory.
 
-    ``header_value`` comes from the declared header parameter. It falls back to
-    reading the raw request headers so non-route callers keep working.
+    ``header_value`` comes from the declared header parameter; without it the
+    raw request header is read.
     """
-    runtime = _runtime(request)
-    platform = _request_platform(request)
+    platform = _request_platform(request, platforms)
     raw = (
         header_value
         if header_value is not None
@@ -228,6 +216,8 @@ def select_inbox_ref(request: Request, header_value: str | None = None) -> Inbox
 
 async def get_inbox_execution_context(
     request: Request,
+    runtime: InboxRuntimeDep,
+    capabilities: RuntimeCapabilitiesDep,
     x_wappa_inbox_id: InboxIdHeader = None,
 ) -> InboxExecutionContext:
     """Resolve one Inbox Execution Context for an Inbox-dependent route.
@@ -240,8 +230,9 @@ async def get_inbox_execution_context(
     dependency cache resolves it exactly once per request and documents the
     header once per route.
     """
-    runtime = _runtime(request)
-    inbox_ref = select_inbox_ref(request, x_wappa_inbox_id)
+    inbox_ref = select_inbox_ref(
+        request, runtime, capabilities.platforms, x_wappa_inbox_id
+    )
 
     try:
         credentials = await runtime.credential_resolver.resolve_credentials(inbox_ref)
@@ -265,20 +256,13 @@ async def get_inbox_execution_context(
             detail="Inbox Directory is unavailable; cannot resolve the selected Inbox",
         ) from exc
 
-    session_lifecycle = getattr(request.app.state, "session_lifecycle", None)
-    if session_lifecycle is None:
-        raise HTTPException(
-            status_code=503,
-            detail="SessionLifecycle is not available; Wappa startup is incomplete",
-        )
-
     set_request_context(inbox_id=inbox_ref.inbox_id)
-    meta_config = getattr(request.app.state, "meta_application_config", None)
+    meta_config = capabilities.meta_application_config
     context = InboxExecutionContext(
         inbox_ref=inbox_ref,
         routing_mode=runtime.mode,
-        session=session_lifecycle.get_session(),
-        media_download_client_provider=session_lifecycle.get_media_download_client,
+        session=capabilities.session_provider(),
+        media_download_client_provider=capabilities.media_download_client_provider,
         graph_api_version=(
             meta_config.graph_api_version if meta_config is not None else None
         ),
@@ -292,11 +276,11 @@ async def get_inbox_execution_context(
 
 
 async def get_inbox_messenger(
-    request: Request,
+    outbound: OutboundRuntimeDep,
     context: InboxExecutionContext = Depends(get_inbox_execution_context),
 ) -> IMessenger:
     """Messenger for the selected Inbox's Platform (send routes)."""
-    return await context.messenger(request.app)
+    return await context.messenger(outbound)
 
 
 def requires_capability[C](kind: Callable[..., C]) -> Any:
@@ -308,10 +292,10 @@ def requires_capability[C](kind: Callable[..., C]) -> Any:
     """
 
     async def dependency(
-        request: Request,
+        outbound: OutboundRuntimeDep,
         context: InboxExecutionContext = Depends(get_inbox_execution_context),
     ) -> C:
-        messenger = await context.messenger(request.app)
+        messenger = await context.messenger(outbound)
         found = messenger.capability(kind)
         if found is None:
             raise HTTPException(

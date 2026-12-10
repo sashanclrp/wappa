@@ -8,14 +8,19 @@ No ``from __future__ import annotations``: FastAPI must resolve the
 annotations of dependencies defined inside a test.
 """
 
+import re
 from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
 from typing import Annotated, Any
 
 import anyio
 import pytest
 from fastapi import APIRouter, Depends, FastAPI
+from fastapi.exceptions import DependencyScopeError
 from fastapi.testclient import TestClient
+from started_app import stub_runtime
 
+import wappa
 from wappa import Scheduling, Wappa, WappaBuilder
 from wappa.core.events.event_handler import WappaEventHandler
 from wappa.lifespan import (
@@ -162,10 +167,8 @@ def test_overriding_the_runtime_replaces_wappa_startup_in_tests() -> None:
     application = _wappa(events)
     app = application.asgi
 
-    async def fake_runtime() -> AsyncIterator[FastAPI]:
-        yield app
-
-    app.dependency_overrides[wappa_runtime] = fake_runtime
+    # The test fills app.state itself; stub_runtime opens the HTTP session.
+    stub_runtime(app)
     try:
         with TestClient(app):
             pass
@@ -201,3 +204,40 @@ def test_entering_the_lifespan_context_directly_runs_the_whole_runtime() -> None
 
     anyio.run(run_worker)
     assert events == ["startup hook", "worker running", "drain hook", "release hook"]
+
+
+# ── Wappa's own routes take the runtime from lifespan dependencies (0.35.1) ──
+
+
+def test_wappa_routes_need_a_started_lifespan() -> None:
+    """No fallback: a route served without the lifespan is refused."""
+    app = _wappa([]).asgi
+    client = TestClient(app)  # deliberately not entered
+
+    refused = client.get("/health")
+    assert refused.status_code == 500
+    assert refused.json()["error_class"] == DependencyScopeError.__name__
+
+    with TestClient(app) as started_client:
+        assert started_client.get("/health").status_code == 200
+
+
+def test_the_request_path_never_reads_app_state() -> None:
+    """Routes, controllers and route dependencies use lifespan dependencies.
+
+    ``wappa/api/dependencies/runtime.py`` is the one place that turns the
+    started app into lifespan dependencies, so it alone may read ``app.state``.
+    """
+    root = Path(wappa.__file__).parent
+    allowed = {root / "api" / "dependencies" / "runtime.py"}
+    offenders = [
+        f"{path.relative_to(root)}:{number}"
+        for path in sorted((root / "api").rglob("*.py"))
+        if path not in allowed
+        for number, line in enumerate(path.read_text().splitlines(), start=1)
+        if re.search(r"request\.app\b|\bapp\.state\b", line.split("#")[0])
+        and not line.strip().startswith(('"', "'"))
+        and "``" not in line
+    ]
+
+    assert offenders == []

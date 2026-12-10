@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.routing import iter_route_contexts
 from pydantic import SecretStr
 from starlette.requests import Request
+from started_app import started_async, stub_runtime
 
 from wappa.api.routes.webhooks import create_webhook_router
 from wappa.core.auth.middleware import AuthMiddleware
@@ -50,7 +51,7 @@ def _resolver(inbox_id: str = "123") -> SettingsInboxCredentialResolver:
 
 
 def _build_app(inbox_id: str = "123") -> FastAPI:
-    app = FastAPI()
+    app = stub_runtime(FastAPI())
     resolver = _resolver(inbox_id)
     app.state.inbox_runtime = InboxRuntimeConfiguration(
         mode=InboxRoutingMode.LEGACY,
@@ -73,9 +74,7 @@ def _build_app(inbox_id: str = "123") -> FastAPI:
 
 
 def _client(app: FastAPI) -> httpx.AsyncClient:
-    return httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
-    )
+    return started_async(app, base_url="http://testserver")
 
 
 def _signed_headers(body: bytes) -> dict[str, str]:
@@ -135,7 +134,7 @@ async def test_auth_excludes_canonical_webhook_route(app: FastAPI) -> None:
 
 
 def test_auth_skips_public_route_prefixes_from_builder() -> None:
-    app = FastAPI()
+    app = stub_runtime(FastAPI())
     app.state.public_route_prefixes = ("/webhook", "/health")
     middleware = AuthMiddleware(
         app=lambda scope, receive, send: None,

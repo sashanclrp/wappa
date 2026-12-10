@@ -56,11 +56,12 @@ router = APIRouter()
 async def checkout(client: PaymentsDep) -> dict: ...
 ```
 
-- `from wappa.lifespan import ...` gives `WappaAppDep` (the started app), `SchedulingDep`, `OutboundRuntimeDep`, `PostgresSessionManagerDep`, `RedisManagerDep`, `SSEEventHubDep`, `MetaApplicationConfigDep`. A missing plugin fails startup naming it.
+- `from wappa.lifespan import ...` gives `WappaAppDep` (the started app), `SchedulingDep`, `OutboundRuntimeDep`, `PostgresSessionManagerDep`, `RedisManagerDep`, `SSEEventHubDep`, `MetaApplicationConfigDep`, `InboxRuntimeDep` and `APIEventDispatcherDep`. A missing plugin fails startup naming it.
+- A route never reads `request.app` or `app.state`: it names one of these instead. `app.state` and `from_app(app)` are for code outside a request (startup hooks, workers, handlers).
 - A dependency that names a Wappa resource opens after every startup hook, and closes after handlers drain (shutdown priorities 70 and up) and before Wappa closes its pools. No priority number.
 - It opens only when a route or another lifespan dependency names it, and its value reaches requests only. Event handlers and Scheduled Tasks don't receive it: hand the resource to your handler yourself, or keep a startup hook.
 - Work producers that must stop before the drain (a scheduler engine, a queue consumer) stay shutdown hooks at priority above 90.
-- A route that names a lifespan dependency needs a started lifespan: test it inside `with TestClient(app) as client:`, and set `app.dependency_overrides[payments] = fake` before entering. Routes that name none still work without it.
+- Every Wappa route, and every route that names a lifespan dependency, needs a started lifespan: test inside `with TestClient(app) as client:` (or run `app.router.lifespan_context(app)` around an `httpx.ASGITransport` client), and set `app.dependency_overrides[payments] = fake` before entering. Without it they answer 500 (`DependencyScopeError`). Host routes that name none still work without it.
 - Don't pass `lifespan=` to `Wappa(config=...)` or `configure()`; Wappa owns it and raises `ValueError`.
 
 ## Auth

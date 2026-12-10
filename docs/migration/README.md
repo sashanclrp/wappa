@@ -8,6 +8,7 @@ Migration guides live in `docs/migration/`, relative to the Wappa repository roo
 
 | Target release | Upgrade from / affected integration | Guide |
 | --- | --- | --- |
+| 0.35.1 | 0.35.0; Wappa routes take the runtime only from lifespan dependencies | [0.35.1.md](0.35.1.md) |
 | 0.35.0 | 0.34.10; FastAPI 0.166 and the runtime as a lifespan dependency | [0.35.0.md](0.35.0.md) |
 | 0.34.10 | 0.34.9; native WhatsApp referral schema rename | [0.34.10.md](0.34.10.md) |
 | 0.34.8 | 0.34.7; Instagram quoting and result evidence | [0.34.8.md](0.34.8.md) |

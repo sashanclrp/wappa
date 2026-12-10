@@ -5,6 +5,29 @@ All notable changes to Wappa will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.35.1] - 2026-12-09
+
+Finish 0.35.0's move to FastAPI lifespan dependencies: every Wappa route now takes the runtime from them, and nothing in the request path reads `request.app` or `app.state`. This patch carries breaking changes, because it completes 0.35.0 rather than adding to it. See [the migration guide](docs/migration/0.35.1.md).
+
+### Added
+
+- `wappa.lifespan` adds `InboxRuntimeDep` (the Inbox runtime: routing mode, `directory`, `credential_service`) and `APIEventDispatcherDep` (`APIEventDispatcher | None`).
+- `APIEventDispatcher.resolve_user_id(recipient, explicit_user_id, *, inbox_ref)`, `submit(event)` and `submit_work(work, name=...)`: the dispatcher resolves the canonical User and schedules tracked work itself.
+
+### Changed
+
+- **Breaking:** every Wappa route (webhooks, `/health`, `/api/{platform}/...`, SSE, External Webhook Source routes) and every route dependency takes the runtime from lifespan dependencies, so it needs a started lifespan. Servers always start it; a test that serves Wappa routes through `TestClient(app)` without `with`, or `httpx.ASGITransport` alone, now gets 500 (`DependencyScopeError`). 0.35.0 kept these routes reading `app.state` so that such tests still passed; that fallback is removed.
+- **Breaking:** API event dispatch takes no `Request`. `fire_api_event` drops `fastapi_request`, `dispatch_api_message_event` drops `request`, `@dispatch_message_event` drops `fastapi_request_param`, `APIEventDispatcher(event_handler, app)` takes its app and `APIEventDispatcher.dispatch(event)` drops `request`. `process_api_message()` now always has `self.db` when Postgres is installed.
+- **Breaking:** `get_api_event_dispatcher` is removed (use `APIEventDispatcherDep`), and `resolve_event_user_id` is removed (use `APIEventDispatcher.resolve_user_id`).
+- **Breaking:** the dependency `rate_limit(name)` returns takes `(request, limiter)`, the limiter arriving as a lifespan dependency. A route that uses `rate_limit(...)` in an app without `RateLimitPlugin` fails startup instead of raising on its first request.
+- **Breaking:** `InboxExecutionContext.messenger(...)` and `template_transport(...)` take the `OutboundRuntime` instead of the app; `select_inbox_ref(request, runtime, platforms, header_value=None)` and `get_inbox_execution_context` take the Inbox runtime and runtime capabilities; `WebhookController.verify_webhook` and `process_webhook` take `RuntimeCapabilities` instead of a `Request`, `get_health_status` takes the Platform table, and `WebhookController.platforms` is removed.
+- SSE routes no longer answer 503 when `SSEEventsPlugin` is missing: they are mounted only with it, and the hub arrives through `SSEEventHubDep`.
+
+### Documentation
+
+- ADR-0027 decision 9 records that routes take the runtime only from lifespan dependencies, with `app.state` kept for paths outside a request; `CONTEXT.md`, the public contract and the API and plugin architecture docs follow. A test fails if a module under `wappa/api/` reads `app.state`.
+- Shipped skills: `wappa-host-integration` teaches routes to name typed dependencies instead of `request.app` and adds its 0.35.1 upgrade steps; `wappa-apps` and the multi-Inbox reference point routes at `InboxRuntimeDep`.
+
 ## [0.35.0] - 2026-12-09
 
 Start Wappa's runtime as a FastAPI 0.166 lifespan dependency, so Host resources can declare that they need Wappa's Scheduling, Postgres, Redis or SSE hub and FastAPI opens and closes them in the right order. See [the migration guide](docs/migration/0.35.0.md).

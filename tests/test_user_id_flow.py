@@ -19,13 +19,13 @@ from wappa.schemas.requests.basic_models import BasicTextMessage
 from wappa.webhooks.core.webhook_interfaces import StatusWebhook
 
 
-def _fake_request() -> MagicMock:
-    """Minimal FastAPI Request stand-in exposing empty app.state."""
-    request = MagicMock()
-    request.app.state = SimpleNamespace(
-        background_work_tracker=None, postgres_session_manager=None
+def _fake_app() -> SimpleNamespace:
+    """Minimal app stand-in exposing an empty runtime on ``app.state``."""
+    return SimpleNamespace(
+        state=SimpleNamespace(
+            background_work_tracker=None, postgres_session_manager=None
+        )
     )
-    return request
 
 
 # ──────────────────────────────────────────────
@@ -101,13 +101,13 @@ def test_api_event_dispatcher_binds_user_id_when_distinct() -> None:
     cloned.db = None
     handler.with_context.return_value = cloned
 
-    dispatcher = APIEventDispatcher(handler)
+    dispatcher = APIEventDispatcher(handler, _fake_app())  # type: ignore[arg-type]
 
     event = _make_event("+573001234567", "CO.13491208655302741918")
 
     import asyncio
 
-    asyncio.run(dispatcher.dispatch(event, _fake_request()))
+    asyncio.run(dispatcher.dispatch(event))
 
     handler.with_context.assert_called_once()
     call_kwargs = handler.with_context.call_args.kwargs
@@ -123,12 +123,12 @@ def test_api_event_dispatcher_falls_back_to_recipient_when_same() -> None:
     cloned.db = None
     handler.with_context.return_value = cloned
 
-    dispatcher = APIEventDispatcher(handler)
+    dispatcher = APIEventDispatcher(handler, _fake_app())  # type: ignore[arg-type]
     event = _make_event("+573001234567", "+573001234567")
 
     import asyncio
 
-    asyncio.run(dispatcher.dispatch(event, _fake_request()))
+    asyncio.run(dispatcher.dispatch(event))
 
     call_kwargs = handler.with_context.call_args.kwargs
     assert call_kwargs["user_id"] == "+573001234567"

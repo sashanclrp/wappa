@@ -253,51 +253,37 @@ async def test_template_state_custom_resolver_keys_under_canonical_id():
 # ---------------------------------------------------------------------------
 
 
+def _event_dispatcher(resolver: Any = None) -> Any:
+    from types import SimpleNamespace
+
+    from wappa.core.events.api_event_dispatcher import APIEventDispatcher
+
+    state = SimpleNamespace()
+    if resolver is not None:
+        state.identity_resolver = resolver
+    return APIEventDispatcher(None, SimpleNamespace(state=state))  # type: ignore[arg-type]
+
+
 @pytest.mark.asyncio
 async def test_resolve_event_user_id_explicit_wins():
-    from wappa.api.utils.event_decorators import resolve_event_user_id
-
-    user_id = await resolve_event_user_id(
-        recipient="573168227670",
-        explicit_user_id="CO.EXPLICIT",
-        fastapi_request=None,
-        inbox_ref=INBOX,
+    user_id = await _event_dispatcher(_PrefixResolver()).resolve_user_id(
+        "573168227670", "CO.EXPLICIT", inbox_ref=INBOX
     )
     assert user_id == "CO.EXPLICIT"
 
 
 @pytest.mark.asyncio
-async def test_resolve_event_user_id_uses_app_state_resolver():
-    from types import SimpleNamespace
-
-    from wappa.api.utils.event_decorators import resolve_event_user_id
-
-    fake_request = SimpleNamespace(
-        app=SimpleNamespace(state=SimpleNamespace(identity_resolver=_PrefixResolver()))
-    )
-
-    user_id = await resolve_event_user_id(
-        recipient="573168227670",
-        explicit_user_id=None,
-        fastapi_request=fake_request,
-        inbox_ref=INBOX,
+async def test_resolve_event_user_id_uses_the_registered_resolver():
+    user_id = await _event_dispatcher(_PrefixResolver()).resolve_user_id(
+        "573168227670", None, inbox_ref=INBOX
     )
     assert user_id == "CO.573168227670"
 
 
 @pytest.mark.asyncio
 async def test_resolve_event_user_id_default_is_recipient():
-    from types import SimpleNamespace
-
-    from wappa.api.utils.event_decorators import resolve_event_user_id
-
-    fake_request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
-
-    user_id = await resolve_event_user_id(
-        recipient="573168227670",
-        explicit_user_id=None,
-        fastapi_request=fake_request,
-        inbox_ref=INBOX,
+    user_id = await _event_dispatcher().resolve_user_id(
+        "573168227670", None, inbox_ref=INBOX
     )
     assert user_id == "573168227670"
 

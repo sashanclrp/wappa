@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 from fastapi import FastAPI
 from pydantic import SecretStr
+from started_app import started_async, stub_runtime
 
 from wappa import WappaEventHandler
 from wappa.api.routes.webhooks import create_webhook_router
@@ -156,7 +157,7 @@ def _instagram_payload() -> dict[str, Any]:
 
 
 def _app(provider: httpx.AsyncClient, handler: Recorder) -> FastAPI:
-    app = FastAPI()
+    app = stub_runtime(FastAPI())
     app.include_router(create_webhook_router(WappaEventDispatcher(handler)))
     app.state.meta_application_config = MetaApplicationConfig(
         app_secret=APP_SECRET, webhook_verify_token=SecretStr("verify")
@@ -191,9 +192,7 @@ async def test_same_raw_inbox_id_on_two_platforms_stays_isolated() -> None:
         transport=httpx.MockTransport(lambda request: httpx.Response(500))
     ) as provider:
         app = _app(provider, handler)
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://test"
-        ) as client:
+        async with started_async(app, base_url="http://test") as client:
             await _post(client, "/webhook/inboxes/whatsapp", _whatsapp_payload())
             await _post(client, "/webhook/inboxes/instagram", _instagram_payload())
             await app.state.background_work_tracker.drain()

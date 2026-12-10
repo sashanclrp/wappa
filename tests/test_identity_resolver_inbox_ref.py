@@ -4,15 +4,15 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
 
 from wappa.api.dependencies.cache_dependencies import get_handler_state_service
 from wappa.api.dependencies.event_dependencies import dispatch_api_message_event
 from wappa.api.dependencies.whatsapp_dependencies import get_template_state_service
-from wappa.api.utils.event_decorators import fire_api_event, resolve_event_user_id
+from wappa.api.utils.event_decorators import fire_api_event
 from wappa.core.dispatch.context_builder import DispatchContextBuilder
+from wappa.core.events.api_event_dispatcher import APIEventDispatcher
 from wappa.core.lifecycle import BackgroundWorkTracker
 from wappa.core.logging.context import bind_inbox_context, reset_inbox_context
 from wappa.domain.inbox.identity import InboxRef
@@ -40,16 +40,26 @@ class _Spy(IIdentityResolver):
         return f"{inbox_ref.platform.value}/{inbox_ref.inbox_id}/{recipient}"
 
 
-def _request(resolver: IIdentityResolver | None) -> Any:
-    return SimpleNamespace(
-        app=SimpleNamespace(
+def _capabilities(resolver: IIdentityResolver | None) -> Any:
+    return SimpleNamespace(identity_resolver=resolver, cache_type="memory")
+
+
+class _Dispatcher(APIEventDispatcher):
+    """The real resolution and tracking; ``dispatch`` only records the event."""
+
+    def __init__(self, resolver: IIdentityResolver | None) -> None:
+        self.tracker = BackgroundWorkTracker()
+        app: Any = SimpleNamespace(
             state=SimpleNamespace(
-                identity_resolver=resolver,
-                wappa_cache_type="memory",
-                background_work_tracker=BackgroundWorkTracker(),
+                identity_resolver=resolver, background_work_tracker=self.tracker
             )
         )
-    )
+        super().__init__(None, app)  # type: ignore[arg-type]
+        self.dispatched: list[Any] = []
+
+    async def dispatch(self, event: Any) -> dict:
+        self.dispatched.append(event)
+        return {"success": True}
 
 
 def _context(ref: InboxRef) -> Any:
@@ -78,7 +88,7 @@ async def test_api_handler_state_passes_the_selected_ref_not_a_namespace(
     ref: InboxRef,
 ) -> None:
     spy = _Spy()
-    service = await get_handler_state_service(_request(spy), _context(ref))
+    service = await get_handler_state_service(_capabilities(spy), _context(ref))
 
     await service.set_handler_state(RECIPIENT, "flow", ttl_seconds=60)
 
@@ -89,7 +99,7 @@ async def test_api_handler_state_passes_the_selected_ref_not_a_namespace(
 
 async def test_template_state_passes_the_whatsapp_ref_not_a_namespace() -> None:
     spy = _Spy()
-    service = await get_template_state_service(_request(spy), _context(WA))
+    service = await get_template_state_service(_capabilities(spy), _context(WA))
 
     created = await service.set_template_state(
         RECIPIENT,
@@ -107,17 +117,12 @@ async def test_api_event_path_passes_the_ref_of_the_sending_platform(
     ref: InboxRef,
 ) -> None:
     spy = _Spy()
-    request = _request(spy)
-    dispatched: list[Any] = []
-
-    class _Dispatcher:
-        async def dispatch(self, event: Any, _request: Any) -> None:
-            dispatched.append(event)
+    dispatcher = _Dispatcher(spy)
 
     token = bind_inbox_context(ref.inbox_id)
     try:
         fire_api_event(
-            _Dispatcher(),
+            dispatcher,
             message_type="text",
             result=MessageResult(
                 message_id="m1",
@@ -127,21 +132,22 @@ async def test_api_event_path_passes_the_ref_of_the_sending_platform(
             ),
             request_payload={},
             recipient=RECIPIENT,
-            fastapi_request=request,
         )
-        await request.app.state.background_work_tracker.drain(timeout=1)
+        await dispatcher.tracker.drain(timeout=1)
     finally:
         reset_inbox_context(token)
 
     assert spy.refs == [ref]
-    assert dispatched[0].user_id == f"{ref.platform.value}/{ref.inbox_id}/{RECIPIENT}"
+    assert (
+        dispatcher.dispatched[0].user_id
+        == f"{ref.platform.value}/{ref.inbox_id}/{RECIPIENT}"
+    )
 
 
 @pytest.mark.parametrize("ref", [WA, IG])
 async def test_awaited_api_event_dependency_passes_the_same_ref(ref: InboxRef) -> None:
     spy = _Spy()
-    request = _request(spy)
-    dispatcher = AsyncMock()
+    dispatcher = _Dispatcher(spy)
 
     token = bind_inbox_context(ref.inbox_id)
     try:
@@ -153,9 +159,8 @@ async def test_awaited_api_event_dependency_passes_the_same_ref(ref: InboxRef) -
             ),
             request_payload={},
             recipient=RECIPIENT,
-            request=request,
         )
-        await request.app.state.background_work_tracker.drain(timeout=1)
+        await dispatcher.tracker.drain(timeout=1)
     finally:
         reset_inbox_context(token)
 
@@ -188,22 +193,20 @@ async def test_api_and_scheduled_paths_agree_on_the_canonical_user() -> None:
     spy = _Spy()
 
     scheduled = await _builder(spy).canonical_user(WA, RECIPIENT)
-    service = await get_handler_state_service(_request(spy), _context(WA))
+    service = await get_handler_state_service(_capabilities(spy), _context(WA))
     api_state = await service._resolve_user_id(RECIPIENT, None)
-    api_event = await resolve_event_user_id(
-        RECIPIENT, None, _request(spy), inbox_ref=WA
-    )
+    api_event = await _Dispatcher(spy).resolve_user_id(RECIPIENT, None, inbox_ref=WA)
 
     assert scheduled == api_state == api_event
 
 
 async def test_an_explicit_user_bypasses_the_resolver() -> None:
     spy = _Spy()
-    service = await get_handler_state_service(_request(spy), _context(WA))
+    service = await get_handler_state_service(_capabilities(spy), _context(WA))
 
     await service.set_handler_state(RECIPIENT, "flow", 60, user_id="canonical")
-    event_user = await resolve_event_user_id(
-        RECIPIENT, "canonical", _request(spy), inbox_ref=WA
+    event_user = await _Dispatcher(spy).resolve_user_id(
+        RECIPIENT, "canonical", inbox_ref=WA
     )
 
     assert spy.refs == []
@@ -217,7 +220,7 @@ async def test_without_a_resolver_the_recipient_passes_through() -> None:
         == RECIPIENT
     )
     assert (
-        await resolve_event_user_id(RECIPIENT, None, _request(None), inbox_ref=WA)
+        await _Dispatcher(None).resolve_user_id(RECIPIENT, None, inbox_ref=WA)
         == RECIPIENT
     )
 
@@ -227,7 +230,7 @@ async def test_resolver_failures_propagate_on_the_handler_state_path() -> None:
         async def resolve(self, recipient: str, *, inbox_ref: InboxRef) -> str:
             raise ConnectionError("identity store down")
 
-    service = await get_handler_state_service(_request(_Broken()), _context(WA))
+    service = await get_handler_state_service(_capabilities(_Broken()), _context(WA))
 
     with pytest.raises(ConnectionError):
         await service.set_handler_state(RECIPIENT, "flow", 60)

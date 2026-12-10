@@ -6,8 +6,8 @@ from typing import Any
 
 import pytest
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
 from pydantic import SecretStr
+from started_app import started, stub_runtime
 
 from wappa.core.config.meta_application import (
     MetaApplicationConfig,
@@ -416,7 +416,7 @@ def test_there_is_no_meta_application_secret_in_inbox_records(
 def _health_app(legacy: bool) -> FastAPI:
     from wappa.api.routes.health import router as health_router
 
-    app = FastAPI()
+    app = stub_runtime(FastAPI())
     if legacy:
         app.state.inbox_runtime = assemble_inbox_runtime(
             mode=InboxRoutingMode.LEGACY,
@@ -440,7 +440,7 @@ def _health_app(legacy: bool) -> FastAPI:
 
 
 def test_health_reports_legacy_mode_and_redacts_the_token(legacy_env: None) -> None:
-    client = TestClient(_health_app(legacy=True))
+    client = started(_health_app(legacy=True))
 
     basic = client.get("/health").json()
     detailed = client.get("/health/detailed").json()
@@ -459,7 +459,7 @@ def test_health_reports_legacy_mode_and_redacts_the_token(legacy_env: None) -> N
 def test_health_reports_explicit_mode_and_directory_reachability(
     explicit_env: None,
 ) -> None:
-    client = TestClient(_health_app(legacy=False))
+    client = started(_health_app(legacy=False))
 
     detailed = client.get("/health/detailed").json()
 
@@ -478,7 +478,7 @@ def test_root_health_needs_no_inbox_header(explicit_env: None) -> None:
     app.add_middleware(
         __import__("wappa.api.middleware", fromlist=["InboxMiddleware"]).InboxMiddleware
     )
-    client = TestClient(app)
+    client = started(app)
 
     assert client.get("/health").status_code == 200
     assert (
@@ -489,7 +489,7 @@ def test_root_health_needs_no_inbox_header(explicit_env: None) -> None:
 async def test_core_plugin_startup_logs_the_mode_and_needs_no_legacy_lookup(
     explicit_env: None,
 ) -> None:
-    app = FastAPI()
+    app = stub_runtime(FastAPI())
     app.state.inbox_runtime = assemble_inbox_runtime(
         mode=InboxRoutingMode.EXPLICIT,
         source=_Source(),
@@ -517,7 +517,7 @@ async def test_startup_callback_guidance_matches_installed_adapters_and_mode(
     from types import SimpleNamespace
     from unittest.mock import Mock
 
-    app = FastAPI()
+    app = stub_runtime(FastAPI())
     app.state.inbox_runtime = SimpleNamespace(mode=mode)
     app.state.meta_application_config = object()
     logger = Mock()

@@ -10,30 +10,20 @@ returns tokens, envelopes, App Secrets, encryption keys, or raw exceptions.
 import time
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter
 
+from wappa.api.dependencies.runtime import RuntimeCapabilitiesDep
+from wappa.core.config.meta_application import MetaApplicationConfig
 from wappa.core.config.settings import settings
+from wappa.core.factory.inbox_assembly import InboxRuntimeConfiguration
+from wappa.core.factory.resources import InboxRuntimeDep
 from wappa.core.logging.logger import get_logger
 
 logger = get_logger(__name__)
 router = APIRouter(tags=["Health"])
 
 
-def _inbox_runtime_status(request: Request) -> dict[str, Any]:
-    runtime = getattr(request.app.state, "inbox_runtime", None)
-    if runtime is None:
-        return {
-            "inbox_routing_mode": None,
-            "inbox_directory_configured": False,
-            "legacy_default_inbox_configured": False,
-            "legacy_default_inbox_id": None,
-        }
-    status: dict[str, Any] = runtime.health_status()
-    return status
-
-
-def _meta_callback_status(request: Request) -> dict[str, Any]:
-    config = getattr(request.app.state, "meta_application_config", None)
+def _meta_callback_status(config: MetaApplicationConfig | None) -> dict[str, Any]:
     if config is None:
         return {
             "configured": False,
@@ -43,9 +33,8 @@ def _meta_callback_status(request: Request) -> dict[str, Any]:
     return {"configured": True, **config.health_status()}
 
 
-async def _directory_reachability(request: Request) -> str | None:
-    runtime = getattr(request.app.state, "inbox_runtime", None)
-    directory = getattr(runtime, "directory", None)
+async def _directory_reachability(runtime: InboxRuntimeConfiguration) -> str | None:
+    directory = runtime.directory
     if directory is None:
         return None
     try:
@@ -56,10 +45,10 @@ async def _directory_reachability(request: Request) -> str | None:
 
 
 @router.get("/health")
-async def health_check(request: Request) -> dict[str, Any]:
+async def health_check(runtime: InboxRuntimeDep) -> dict[str, Any]:
     """Basic health check endpoint."""
     start_time = time.time()
-    runtime_status = _inbox_runtime_status(request)
+    runtime_status: dict[str, Any] = runtime.health_status()
     response_time = time.time() - start_time
 
     health_data = {
@@ -84,12 +73,14 @@ async def health_check(request: Request) -> dict[str, Any]:
 
 
 @router.get("/health/detailed")
-async def detailed_health_check(request: Request) -> dict[str, Any]:
+async def detailed_health_check(
+    runtime: InboxRuntimeDep, capabilities: RuntimeCapabilitiesDep
+) -> dict[str, Any]:
     """Detailed health check with configuration and dependency readiness."""
     start_time = time.time()
-    runtime_status = _inbox_runtime_status(request)
-    meta_config = getattr(request.app.state, "meta_application_config", None)
-    directory_reachability = await _directory_reachability(request)
+    runtime_status: dict[str, Any] = runtime.health_status()
+    meta_config = capabilities.meta_application_config
+    directory_reachability = await _directory_reachability(runtime)
     response_time = time.time() - start_time
 
     detailed_data = {
@@ -133,7 +124,7 @@ async def detailed_health_check(request: Request) -> dict[str, Any]:
                     "configured": runtime_status["legacy_default_inbox_configured"],
                     "inbox_id": runtime_status["legacy_default_inbox_id"],
                 },
-                "meta_callback": _meta_callback_status(request),
+                "meta_callback": _meta_callback_status(meta_config),
             },
             "redis": {"configured": settings.has_redis},
         },

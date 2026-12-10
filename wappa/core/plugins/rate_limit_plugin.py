@@ -6,10 +6,11 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from math import ceil
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
-from fastapi import HTTPException, Request
+from fastapi import Depends, HTTPException, Request
 
+from ...core.factory.resources import WappaAppDep
 from ...core.logging.logger import get_app_logger
 from ...domain.inbox.identity import InboxRef
 
@@ -136,14 +137,28 @@ class RateLimitPlugin:
             delattr(app.state, "wappa_rate_limiter")
 
 
-def rate_limit(profile_name: str) -> Callable[[Request], Awaitable[None]]:
+def local_rate_limiter(app: WappaAppDep) -> LocalRateLimiter:
+    """The limiter ``RateLimitPlugin`` installed; fails startup without it."""
+    limiter = getattr(app.state, "wappa_rate_limiter", None)
+    if not isinstance(limiter, LocalRateLimiter):
+        raise RuntimeError(
+            "This app has no wappa_rate_limiter: install RateLimitPlugin to use "
+            "rate_limit(...)"
+        )
+    return limiter
+
+
+LocalRateLimiterDep = Annotated[
+    LocalRateLimiter, Depends(local_rate_limiter, scope="lifespan")
+]
+
+
+def rate_limit(
+    profile_name: str,
+) -> Callable[[Request, LocalRateLimiter], Awaitable[None]]:
     """FastAPI dependency factory for a named local rate-limit profile."""
 
-    async def dependency(request: Request) -> None:
-        limiter = getattr(request.app.state, "wappa_rate_limiter", None)
-        if not isinstance(limiter, LocalRateLimiter):
-            raise RuntimeError("RateLimitPlugin is not configured")
-
+    async def dependency(request: Request, limiter: LocalRateLimiterDep) -> None:
         retry_after = limiter.check(profile_name, request)
         if retry_after is None:
             return

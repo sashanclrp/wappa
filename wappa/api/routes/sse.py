@@ -9,14 +9,14 @@ from collections.abc import AsyncGenerator, Mapping
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.sse import EventSourceResponse
 
-from wappa.core.sse import SUPPORTED_SSE_EVENT_TYPES, SSEHub
+from wappa.core.factory.resources import SSEEventHubDep
+from wappa.core.sse import SUPPORTED_SSE_EVENT_TYPES
 
 router = APIRouter(
     prefix="/api/sse",
     tags=["SSE"],
     responses={
         400: {"description": "Invalid SSE request parameters"},
-        503: {"description": "SSE plugin not active"},
     },
 )
 
@@ -37,18 +37,6 @@ def _parse_event_filters(event_types: str | None) -> set[str] | None:
         )
 
     return selected
-
-
-def _get_event_hub(request: Request) -> SSEHub:
-    """Read SSE hub from app state or return 503 when plugin is disabled."""
-    event_hub = getattr(request.app.state, "sse_event_hub", None)
-    if not isinstance(event_hub, SSEHub):
-        raise HTTPException(
-            status_code=503,
-            detail="SSE plugin is not active. Add SSEEventsPlugin to your Wappa app.",
-        )
-
-    return event_hub
 
 
 def _format_sse_event(
@@ -78,6 +66,7 @@ def _format_sse_event(
 )
 async def stream_events(
     request: Request,
+    event_hub: SSEEventHubDep,
     platform: str | None = Query(
         default=None,
         description="Platform for an Inbox filter; required when inbox_id is set.",
@@ -99,7 +88,6 @@ async def stream_events(
     ),
 ) -> EventSourceResponse:
     """Create SSE stream for clients and emit full event envelopes."""
-    event_hub = _get_event_hub(request)
     if inbox_id is not None and platform is None:
         raise HTTPException(
             status_code=400,
@@ -155,9 +143,8 @@ async def stream_events(
     summary="SSE status",
     description="Check active SSE subscribers and supported event filters.",
 )
-async def sse_status(request: Request) -> dict[str, object]:
+async def sse_status(event_hub: SSEEventHubDep) -> dict[str, object]:
     """Return SSE plugin runtime status."""
-    event_hub = _get_event_hub(request)
     return {
         "status": "active",
         "supported_event_types": sorted(SUPPORTED_SSE_EVENT_TYPES),
@@ -170,7 +157,9 @@ async def sse_status(request: Request) -> dict[str, object]:
     summary="[DEBUG] Publish a test SSE event",
     include_in_schema=False,
 )
-async def debug_publish_event(request: Request) -> dict[str, str]:
+async def debug_publish_event(
+    request: Request, event_hub: SSEEventHubDep
+) -> dict[str, str]:
     """Publish a fake SSE event for debugging."""
     from wappa.core.sse.context import sse_event_scope
 
@@ -190,7 +179,6 @@ async def debug_publish_event(request: Request) -> dict[str, str]:
         phone_number=body.get("phone_number", ""),
         platform=platform,
     ):
-        event_hub = _get_event_hub(request)
         result = await event_hub.publish(
             event_type=event_type,
             source="debug",

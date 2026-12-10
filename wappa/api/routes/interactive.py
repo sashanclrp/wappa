@@ -8,10 +8,9 @@
 
 from typing import Self
 
-from fastapi import Depends, Request
+from fastapi import Depends
 from pydantic import Field, model_validator
 
-from wappa.api.dependencies.event_dependencies import get_api_event_dispatcher
 from wappa.api.dependencies.inbox_context import get_inbox_messenger
 from wappa.api.routes.families import RouteFamily
 from wappa.api.utils import (
@@ -19,7 +18,7 @@ from wappa.api.utils import (
     dispatch_message_event,
     map_send_errors,
 )
-from wappa.core.events.api_event_dispatcher import APIEventDispatcher
+from wappa.core.factory.resources import APIEventDispatcherDep
 from wappa.domain.interactive import (
     BUTTON_BODY_MAX,
     BUTTON_ID_MAX,
@@ -82,9 +81,8 @@ router = _family.router()
 @dispatch_message_event()
 async def send_button_message(
     request: ButtonMessage,
-    fastapi_request: Request,
+    api_dispatcher: APIEventDispatcherDep,
     messenger: IMessenger = Depends(get_inbox_messenger),
-    api_dispatcher: APIEventDispatcher | None = Depends(get_api_event_dispatcher),
 ) -> MessageResult:
     """Send reply buttons on the path Platform (adapted where needed).
 
@@ -111,9 +109,8 @@ async def send_button_message(
 @dispatch_message_event()
 async def send_list_message(
     request: ListMessage,
-    fastapi_request: Request,
+    api_dispatcher: APIEventDispatcherDep,
     messenger: IMessenger = Depends(get_inbox_messenger),
-    api_dispatcher: APIEventDispatcher | None = Depends(get_api_event_dispatcher),
 ) -> MessageResult:
     """Send a list message on the path Platform (adapted where needed).
 
@@ -141,9 +138,8 @@ async def send_list_message(
 @dispatch_message_event()
 async def send_cta_message(
     request: CTAMessage,
-    fastapi_request: Request,
+    api_dispatcher: APIEventDispatcherDep,
     messenger: IMessenger = Depends(get_inbox_messenger),
-    api_dispatcher: APIEventDispatcher | None = Depends(get_api_event_dispatcher),
 ) -> MessageResult:
     """Send a call-to-action message with one URL button.
 
@@ -199,9 +195,8 @@ class CarouselMessage(DeliveryRequest):
 @dispatch_message_event("carousel")
 async def send_carousel_message(
     request: CarouselMessage,
-    fastapi_request: Request,
+    api_dispatcher: APIEventDispatcherDep,
     messenger: IMessenger = Depends(get_inbox_messenger),
-    api_dispatcher: APIEventDispatcher | None = Depends(get_api_event_dispatcher),
 ) -> MessageResult:
     return await messenger.send_carousel(
         request.cards,

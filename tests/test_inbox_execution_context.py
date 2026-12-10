@@ -9,6 +9,7 @@ import pytest
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
+from started_app import started, started_async, stub_runtime
 
 from wappa.api.dependencies.inbox_context import (
     INBOX_ID_HEADER,
@@ -19,6 +20,7 @@ from wappa.api.middleware import InboxMiddleware
 from wappa.api.routes.messaging_router import create_messaging_router
 from wappa.core.auth.middleware import AuthMiddleware
 from wappa.core.auth.strategies.bearer_token import BearerTokenStrategy
+from wappa.core.dispatch.context_builder import RuntimeCapabilities
 from wappa.core.factory.inbox_assembly import InboxRuntimeConfiguration
 from wappa.core.lifecycle import BackgroundWorkTracker, SessionLifecycle
 from wappa.core.logging.context import get_current_inbox_context
@@ -166,7 +168,7 @@ class _RecordingSession:
 def _app(
     resolver: _Resolver, *, mode: InboxRoutingMode, auth: bool = False
 ) -> tuple[FastAPI, _RecordingSession]:
-    app = FastAPI()
+    app = stub_runtime(FastAPI())
     session = _RecordingSession()
     app.state.session_lifecycle = SessionLifecycle(session)  # type: ignore[arg-type]
     app.state.background_work_tracker = BackgroundWorkTracker()
@@ -227,7 +229,7 @@ def legacy() -> tuple[FastAPI, _RecordingSession, _Resolver]:
 
 def test_header_selects_the_context_and_binds_logging_scope(explicit: Any) -> None:
     app, _, resolver = explicit
-    response = TestClient(app).get(
+    response = started(app).get(
         "/api/whatsapp/probe/context", headers={INBOX_ID_HEADER: INBOX_B}
     )
 
@@ -243,7 +245,7 @@ def test_header_selects_the_context_and_binds_logging_scope(explicit: Any) -> No
 
 def test_explicit_mode_requires_the_header(explicit: Any) -> None:
     app, _, resolver = explicit
-    response = TestClient(app).get("/api/whatsapp/probe/context")
+    response = started(app).get("/api/whatsapp/probe/context")
 
     assert response.status_code == 400
     assert INBOX_ID_HEADER in response.json()["detail"]
@@ -256,7 +258,7 @@ def test_malformed_header_is_400_before_any_directory_call(
 ) -> None:
     app, _, resolver = explicit
     resolver.failure = InboxDirectoryUnavailableError("down")
-    response = TestClient(app).get(
+    response = started(app).get(
         "/api/whatsapp/probe/context", headers={INBOX_ID_HEADER: bad}
     )
 
@@ -266,7 +268,7 @@ def test_malformed_header_is_400_before_any_directory_call(
 
 def test_unknown_or_inactive_header_is_404(explicit: Any) -> None:
     app, _, _ = explicit
-    response = TestClient(app).get(
+    response = started(app).get(
         "/api/whatsapp/probe/context", headers={INBOX_ID_HEADER: "333333333333333"}
     )
 
@@ -283,7 +285,7 @@ def test_directory_and_decrypt_failures_are_503_not_unknown(
 ) -> None:
     app, _, resolver = explicit
     resolver.failure = failure
-    response = TestClient(app).get(
+    response = started(app).get(
         "/api/whatsapp/probe/context", headers={INBOX_ID_HEADER: INBOX_A}
     )
 
@@ -292,7 +294,7 @@ def test_directory_and_decrypt_failures_are_503_not_unknown(
 
 def test_legacy_mode_uses_its_default_and_accepts_the_same_header(legacy: Any) -> None:
     app, _, _ = legacy
-    client = TestClient(app)
+    client = started(app)
 
     assert client.get("/api/whatsapp/probe/context").json()["inbox_id"] == INBOX_A
     assert (
@@ -306,7 +308,7 @@ def test_legacy_mode_uses_its_default_and_accepts_the_same_header(legacy: Any) -
 def test_legacy_mode_cannot_introduce_a_second_inbox_by_header(legacy: Any) -> None:
     app, _, resolver = legacy
     resolver.inboxes.pop(INBOX_B)
-    response = TestClient(app).get(
+    response = started(app).get(
         "/api/whatsapp/probe/context", headers={INBOX_ID_HEADER: INBOX_B}
     )
 
@@ -315,7 +317,7 @@ def test_legacy_mode_cannot_introduce_a_second_inbox_by_header(legacy: Any) -> N
 
 def test_context_does_not_leak_between_sequential_requests(explicit: Any) -> None:
     app, _, _ = explicit
-    client = TestClient(app)
+    client = started(app)
 
     scoped = client.get(
         "/api/whatsapp/probe/context", headers={INBOX_ID_HEADER: INBOX_A}
@@ -329,7 +331,7 @@ def test_context_does_not_leak_between_sequential_requests(explicit: Any) -> Non
 def test_host_authorization_runs_before_inbox_resolution() -> None:
     resolver = _Resolver()
     app, _ = _app(resolver, mode=InboxRoutingMode.EXPLICIT, auth=True)
-    client = TestClient(app)
+    client = started(app)
 
     denied = client.get(
         "/api/whatsapp/probe/context", headers={INBOX_ID_HEADER: INBOX_A}
@@ -470,7 +472,7 @@ def test_inbox_dependent_routes_follow_the_selection_matrix(
     explicit: Any, method: str, path: str, body: Any
 ) -> None:
     app, _, resolver = explicit
-    client = TestClient(app)
+    client = started(app)
 
     assert _call(client, method, path, body).status_code == 400, "no header"
     assert (
@@ -501,7 +503,7 @@ def test_inbox_dependent_routes_use_the_legacy_default(
     legacy: Any, method: str, path: str, body: Any
 ) -> None:
     app, _, resolver = legacy
-    client = TestClient(app)
+    client = started(app)
     _seed_state_for(client, path)
     resolver.calls.clear()
     response = _call(client, method, path, body)
@@ -518,7 +520,7 @@ def test_local_only_routes_ignore_headers_and_directory_health(
 ) -> None:
     app, _, resolver = explicit
     resolver.failure = InboxDirectoryUnavailableError("down")
-    client = TestClient(app)
+    client = started(app)
 
     for headers in (
         {},
@@ -535,7 +537,7 @@ def test_media_download_resolves_metadata_with_the_selected_inbox(
     explicit: Any,
 ) -> None:
     app, session, _ = explicit
-    response = TestClient(app).get(
+    response = started(app).get(
         "/api/whatsapp/media/info/777", headers={INBOX_ID_HEADER: INBOX_B}
     )
 
@@ -546,7 +548,7 @@ def test_media_download_resolves_metadata_with_the_selected_inbox(
 
 def test_template_info_derives_the_waba_only_from_the_record(explicit: Any) -> None:
     app, session, _ = explicit
-    response = TestClient(app).get(
+    response = started(app).get(
         "/api/whatsapp/templates/info",
         params={"waba_id": "attacker"},
         headers={INBOX_ID_HEADER: INBOX_B},
@@ -567,7 +569,7 @@ def test_openapi_documents_the_header_on_every_inbox_dependent_route() -> None:
     """
     from wappa.api.dependencies.inbox_context import INBOX_HEADER_DESCRIPTION
 
-    app = FastAPI()
+    app = stub_runtime(FastAPI())
     app.include_router(create_messaging_router(include_template_transport=True))
     spec = app.openapi()
 
@@ -630,7 +632,11 @@ async def test_execution_context_repr_hides_the_token(explicit: Any) -> None:
         "app": app,
         "path_params": {"platform": "whatsapp"},
     }
-    context = await get_inbox_execution_context(Request(scope))
+    context = await get_inbox_execution_context(
+        Request(scope),
+        app.state.inbox_runtime,
+        RuntimeCapabilities.from_app(app),
+    )
 
     assert f"token-{INBOX_A}" not in repr(context)
     assert context.account_ref == PlatformAccountRef.whatsapp("waba-a")
@@ -639,7 +645,7 @@ async def test_execution_context_repr_hides_the_token(explicit: Any) -> None:
 def test_media_upload_follows_the_same_selection_matrix(explicit: Any) -> None:
     """The one mutation an embedded host keeps is Inbox-dependent too."""
     app, _, resolver = explicit
-    client = TestClient(app)
+    client = started(app)
     method, path = MEDIA_UPLOAD
 
     def upload(headers: dict[str, str] | None = None) -> httpx.Response:
@@ -673,9 +679,7 @@ async def test_context_does_not_leak_between_concurrent_requests(
 
     app, _, _ = explicit
 
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
-    ) as client:
+    async with started_async(app, base_url="http://testserver") as client:
         wanted = [INBOX_A, INBOX_B] * 12
         responses = await asyncio.gather(
             *(
@@ -700,9 +704,7 @@ async def test_concurrent_local_only_requests_never_bind_an_inbox(
 
     app, _, resolver = explicit
 
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
-    ) as client:
+    async with started_async(app, base_url="http://testserver") as client:
         results = await asyncio.gather(
             *(
                 client.get(

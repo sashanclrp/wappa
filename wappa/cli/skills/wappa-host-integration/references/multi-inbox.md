@@ -13,7 +13,7 @@
 
 ## Routing modes
 
-In this file `app` is the FastAPI app (`app.state...`, `from_app(app)`): `request.app` inside a route, or `wappa.asgi` for your `Wappa` object.
+In this file `app` is the started FastAPI app (`app.state...`, `from_app(app)`) outside a request: `wappa.asgi` for your `Wappa` object, or the app a startup hook or worker receives. In a route never read `request.app`; take the runtime from `wappa.lifespan`: `runtime: InboxRuntimeDep` is `app.state.inbox_runtime`, and `app: WappaAppDep` is the started app.
 
 | | `legacy` (default) | `explicit` |
 | --- | --- | --- |

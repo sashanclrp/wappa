@@ -285,15 +285,14 @@ class Wappa(_WappaConfigMixin):
         webhook_dispatcher = WappaEventDispatcher(
             self._event_handler, field_registry=self._builder.field_registry
         )
-        api_dispatcher = APIEventDispatcher(self._event_handler)
         webhook_router = create_webhook_router(webhook_dispatcher)
         self._builder.add_router(webhook_router, public=True)
         self._builder.mount_webhook_callback()
 
         app = self._builder.build()
 
-        # Store API dispatcher in app.state for dependency injection
-        app.state.api_event_dispatcher = api_dispatcher
+        # Routes receive it through APIEventDispatcherDep.
+        app.state.api_event_dispatcher = APIEventDispatcher(self._event_handler, app)
         app.state.wappa_event_handler = self._event_handler
 
         logger.info(

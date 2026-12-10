@@ -9,17 +9,15 @@ Inbox Execution Context.
 
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException
 
-from wappa.api.dependencies.cache_dependencies import (
-    build_cache_factory,
-    get_identity_resolver,
-)
+from wappa.api.dependencies.cache_dependencies import build_cache_factory
 from wappa.api.dependencies.inbox_context import (
     InboxExecutionContext,
     get_inbox_execution_context,
     route_platform,
 )
+from wappa.api.dependencies.runtime import RuntimeCapabilitiesDep
 from wappa.core.logging.logger import get_logger
 from wappa.messaging.whatsapp.capabilities.templates import (
     TemplateStateService,
@@ -92,13 +90,13 @@ async def get_whatsapp_template_info_service(
 
 
 async def get_template_state_service(
-    request: Request,
+    capabilities: RuntimeCapabilitiesDep,
     context: InboxExecutionContext = Depends(get_inbox_execution_context),
 ) -> TemplateStateService:
     """Template state service scoped to the selected Inbox."""
-    cache_factory = build_cache_factory(request, context, recipient="template-api")
+    cache_factory = build_cache_factory(capabilities, context, recipient="template-api")
     return TemplateStateService(
         cache_factory,
         inbox_ref=context.inbox_ref,
-        identity_resolver=get_identity_resolver(request),
+        identity_resolver=capabilities.identity_resolver,
     )

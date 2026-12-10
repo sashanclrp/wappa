@@ -25,6 +25,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from pydantic import SecretStr
+from started_app import started_async, stub_runtime
 
 from wappa import WappaEventHandler
 from wappa.api.dependencies.inbox_context import INBOX_ID_HEADER
@@ -395,7 +396,7 @@ class FakePlatform:
                 display_name="Fake",
             ),
         }
-        app = FastAPI()
+        app = stub_runtime(FastAPI())
         app.include_router(create_webhook_router(WappaEventDispatcher(self.handler)))
         app.include_router(create_messaging_router(include_template_transport=True))
         app.state.platforms = MappingProxyType(platforms)
@@ -413,9 +414,7 @@ class FakePlatform:
         self.app = app
 
     def client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=self.app), base_url="http://test"
-        )
+        return started_async(self.app, base_url="http://test")
 
 
 def _signed(body: bytes) -> dict[str, str]:

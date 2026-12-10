@@ -4,8 +4,8 @@ import json
 import logging
 
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
+from started_app import started
 from test_delivery_addresses import BSUID, PHONE, WA, _Client, _wa
 from test_instagram_conversations import CDN, messaging, msg, parse
 from test_message_parts import instagram_send
@@ -391,7 +391,7 @@ def test_discovery_and_limits_are_local_and_platform_neutral(
     platform, scope, media_ops
 ):
     app, resolver, _ = _app()
-    client = TestClient(app)
+    client = started(app)
     data = client.get(f"/api/{platform}/capabilities").json()
     assert data["read_scope"] == scope and data["typing"] is True
     assert set(data["media_operations"]) == media_ops

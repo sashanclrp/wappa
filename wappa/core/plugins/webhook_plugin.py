@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, HTTPException, Request
 
+from ...api.dependencies.runtime import BackgroundWorkTrackerDep
 from ...core.external_webhooks import ExternalWebhookRuntime, clone_request_with_body
 from ...core.logging.logger import get_app_logger
 from ...domain.inbox.errors import (
@@ -103,9 +104,9 @@ class WebhookPlugin:
                 **self.route_kwargs,
             )
             async def identified_webhook_endpoint(
-                request: Request, webhook_id: str
+                request: Request, tracker: BackgroundWorkTrackerDep, webhook_id: str
             ) -> dict[str, str]:
-                return await self._handle_webhook(request, webhook_id)
+                return await self._handle_webhook(request, tracker, webhook_id)
 
         else:
 
@@ -115,8 +116,10 @@ class WebhookPlugin:
                 tags=tags,
                 **self.route_kwargs,
             )
-            async def source_webhook_endpoint(request: Request) -> dict[str, str]:
-                return await self._handle_webhook(request, None)
+            async def source_webhook_endpoint(
+                request: Request, tracker: BackgroundWorkTrackerDep
+            ) -> dict[str, str]:
+                return await self._handle_webhook(request, tracker, None)
 
         builder.add_router(self.router, public=True)
         builder.add_startup_hook(self._init_dependencies, priority=30)
@@ -159,6 +162,7 @@ class WebhookPlugin:
     async def _handle_webhook(
         self,
         request: Request,
+        tracker: Any,
         webhook_id: str | None,
     ) -> dict[str, str]:
         if self._runtime is None:
@@ -206,13 +210,6 @@ class WebhookPlugin:
                 detail="External webhook admission failed",
             ) from exc
 
-        tracker = getattr(request.app.state, "background_work_tracker", None)
-        if not tracker:
-            raise RuntimeError(
-                "BackgroundWorkTracker not available in app.state — "
-                "WappaCorePlugin must be configured and started before "
-                "processing external webhooks"
-            )
         tracker.track(
             self._runtime.dispatch(admitted),
             name=f"webhook:{self.external_source}:{webhook_id or 'unscoped'}",

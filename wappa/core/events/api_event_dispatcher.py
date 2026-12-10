@@ -6,14 +6,16 @@ Follows Single Responsibility Principle:
 - Does not handle webhook events (that's WappaEventDispatcher)
 """
 
-from typing import TYPE_CHECKING
+from collections.abc import Coroutine
+from typing import TYPE_CHECKING, Any
 
 from wappa.core.logging.logger import get_logger
 from wappa.core.sse.context import api_identity, sse_event_scope
 from wappa.domain.events.api_message_event import APIMessageEvent
+from wappa.domain.inbox.identity import InboxRef
 
 if TYPE_CHECKING:
-    from fastapi import Request
+    from fastapi import FastAPI
 
     from wappa.core.events.event_handler import WappaEventHandler
 
@@ -22,16 +24,16 @@ class APIEventDispatcher:
     """
     Dispatches API message events to the registered event handler.
 
-    This dispatcher follows the Observer pattern - it observes API calls
-    and notifies the registered WappaEventHandler when messages are sent.
+    One dispatcher belongs to one app: ``Wappa`` builds it with the app, and
+    routes receive it through ``APIEventDispatcherDep``. It reads the runtime
+    it needs (identity resolver, database sessions, background work tracker)
+    from that app, so no caller passes a request.
 
     The dispatcher creates a context-bound handler clone for each dispatch,
     injecting database session factories when PostgresDatabasePlugin is configured.
     This ensures process_api_message() has access to self.db just like webhook handlers.
 
     Example:
-        dispatcher = APIEventDispatcher(event_handler)
-
         # After sending a message via API:
         event = APIMessageEvent(
             message_type="text",
@@ -42,24 +44,66 @@ class APIEventDispatcher:
             inbox_id="inbox-123",
             platform="whatsapp",
         )
-        await dispatcher.dispatch(event, request)  # Pass request for DB access
+        dispatcher.submit(event)  # tracked background work
     """
 
-    def __init__(self, event_handler: "WappaEventHandler"):
+    def __init__(self, event_handler: "WappaEventHandler", app: "FastAPI"):
         """
-        Initialize with the event handler.
+        Initialize with the event handler and the app it serves.
 
         Args:
             event_handler: WappaEventHandler instance to dispatch events to
+            app: The Wappa app whose started runtime the dispatch uses
         """
         self._event_handler = event_handler
+        self._app = app
         self.logger = get_logger(__name__)
 
-    async def dispatch(
-        self,
-        event: APIMessageEvent,
-        request: "Request",
-    ) -> dict:
+    def _state(self, name: str) -> Any:
+        return getattr(self._app.state, name, None)
+
+    async def resolve_user_id(
+        self, recipient: str, explicit_user_id: str | None, *, inbox_ref: InboxRef
+    ) -> str:
+        """The canonical ``user_id`` for an ``APIMessageEvent``.
+
+        Precedence: ``explicit_user_id`` > the registered ``IIdentityResolver``
+        > the raw ``recipient``.
+        """
+        if explicit_user_id:
+            return explicit_user_id
+        resolver = self._state("identity_resolver")
+        if resolver is not None:
+            resolved: str = await resolver.resolve(recipient, inbox_ref=inbox_ref)
+            return resolved
+        return recipient
+
+    def submit_work(self, work: Coroutine[Any, Any, Any], *, name: str) -> None:
+        """Run ``work`` as tracked background work, or drop it while draining."""
+        tracker = self._state("background_work_tracker")
+        if tracker is None:
+            work.close()
+            raise RuntimeError(
+                "BackgroundWorkTracker not available — cannot dispatch an API "
+                "event outside the started runtime"
+            )
+        if tracker.is_draining:
+            work.close()
+            self.logger.warning("API event dispatch skipped: runtime is draining")
+            return
+        try:
+            tracker.track(work, name=name)
+        except RuntimeError:
+            work.close()
+            self.logger.warning("API event dispatch skipped: runtime is draining")
+
+    def submit(
+        self, event: APIMessageEvent, *, name: str = "api_event_dispatch"
+    ) -> None:
+        """Dispatch ``event`` as tracked background work (fire-and-forget)."""
+        self.submit_work(self.dispatch(event), name=name)
+
+    async def dispatch(self, event: APIMessageEvent) -> dict:
         """
         Dispatch API message event to handler with full dependency injection.
 
@@ -69,7 +113,6 @@ class APIEventDispatcher:
 
         Args:
             event: APIMessageEvent with full message context
-            request: FastAPI Request object for runtime and database dependencies
 
         Returns:
             Dict with success status and optional error
@@ -80,14 +123,13 @@ class APIEventDispatcher:
                 return {"success": False, "error": "No handler registered"}
 
             # Create context-bound handler clone with dependencies injected
-            request_handler = self._create_api_request_handler(event, request)
+            request_handler = self._create_api_request_handler(event)
 
             # The selected adapter interprets addresses; Host-resolved IDs stay opaque.
             identity = api_identity(event)
             canonical_user_id = identity.user_id
             bsuid, phone = identity.bsuid, identity.phone_number
 
-            _tracker = getattr(request.app.state, "background_work_tracker", None)
             async with sse_event_scope(
                 inbox_id=event.inbox_id or "unknown",
                 user_id=canonical_user_id,
@@ -95,7 +137,7 @@ class APIEventDispatcher:
                 phone_number=phone,
                 platform=event.platform,
                 identity=identity,
-                tracker=_tracker,
+                tracker=self._state("background_work_tracker"),
             ):
                 await request_handler.handle_api_message(event)
 
@@ -116,7 +158,6 @@ class APIEventDispatcher:
     def _create_api_request_handler(
         self,
         event: APIMessageEvent,
-        request: "Request",
     ) -> "WappaEventHandler":
         """
         Create a context-bound handler clone for API event processing.
@@ -129,18 +170,16 @@ class APIEventDispatcher:
 
         Args:
             event: APIMessageEvent containing inbox_id and recipient
-            request: FastAPI Request for accessing app.state
 
         Returns:
             Context-bound WappaEventHandler instance
         """
         # The same helper every dispatch path uses supplies ``db`` / ``db_read``.
         from wappa.core.dispatch.context_builder import resolve_database_factories
-        from wappa.domain.inbox.identity import InboxRef
         from wappa.schemas.core.types import PlatformType
 
         db, db_read = resolve_database_factories(
-            getattr(request.app.state, "postgres_session_manager", None)
+            self._state("postgres_session_manager")
         )
 
         self.logger.debug(

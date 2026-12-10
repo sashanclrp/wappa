@@ -13,11 +13,12 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
 from pydantic import SecretStr
+from started_app import started, stub_runtime
 
 from wappa.api.dependencies.inbox_context import INBOX_ID_HEADER
 from wappa.api.routes.messaging_router import create_messaging_router
+from wappa.core.events.api_event_dispatcher import APIEventDispatcher
 from wappa.core.factory.inbox_assembly import InboxRuntimeConfiguration
 from wappa.core.lifecycle import BackgroundWorkTracker, SessionLifecycle
 from wappa.domain.inbox import (
@@ -148,7 +149,7 @@ class _Runtime(OutboundRuntime):
 def _app(
     mode: InboxRoutingMode = InboxRoutingMode.EXPLICIT,
 ) -> tuple[FastAPI, _Resolver, _Runtime]:
-    app = FastAPI()
+    app = stub_runtime(FastAPI())
     resolver, runtime = _Resolver(), _Runtime()
     app.state.session_lifecycle = SessionLifecycle(object())  # type: ignore[arg-type]
     app.state.background_work_tracker = BackgroundWorkTracker()
@@ -171,7 +172,7 @@ TEXT = {"recipient": "6551596044932863", "text": "hola"}
 def test_instagram_send_reaches_the_instagram_inbox_messenger() -> None:
     app, resolver, runtime = _app()
 
-    response = TestClient(app).post(
+    response = started(app).post(
         "/api/instagram/messages/send-text", json=TEXT, headers=IG_HEADERS
     )
 
@@ -186,7 +187,7 @@ def test_instagram_send_reaches_the_instagram_inbox_messenger() -> None:
 def test_whatsapp_urls_are_unchanged_and_carry_every_address() -> None:
     app, _, runtime = _app()
 
-    response = TestClient(app).post(
+    response = started(app).post(
         "/api/whatsapp/messages/send-text",
         json={**TEXT, "recipient": "573001112233", "addresses": ["CO.123456789"]},
         headers={INBOX_ID_HEADER: WA_INBOX},
@@ -205,7 +206,7 @@ def test_carousel_route_calls_the_one_carousel_method() -> None:
         "buttons": [{"id": "plan", "title": "Pick"}],
     }
 
-    response = TestClient(app).post(
+    response = started(app).post(
         "/api/instagram/interactive/send-carousel",
         json={"recipient": "6551596044932863", "body": "Pick", "cards": [card, card]},
         headers=IG_HEADERS,
@@ -220,7 +221,7 @@ def test_carousel_route_calls_the_one_carousel_method() -> None:
 def test_an_action_the_platform_lacks_is_501(route: str) -> None:
     app, _, _ = _app()
 
-    response = TestClient(app).post(
+    response = started(app).post(
         f"/api/instagram/specialized/{route}",
         json={"recipient": "6551596044932863", "body": "Where are you?"},
         headers=IG_HEADERS,
@@ -253,7 +254,7 @@ def test_user_data_request_routes_reach_the_capability() -> None:
     requests = _UserDataRequests()
     messenger = runtime.messengers.setdefault(wa, _Messenger(wa))
     messenger.capability = {IUserDataRequests: requests}.get  # type: ignore[attr-defined]
-    client = TestClient(app)
+    client = started(app)
     body = {"recipient": "573001112233", "body": "Share it"}
 
     for route in ("send-location-request", "send-contact-request"):
@@ -286,7 +287,7 @@ def test_whatsapp_extension_routes_are_501_for_instagram(
 ) -> None:
     app, resolver, _ = _app()
 
-    response = TestClient(app).request(
+    response = started(app).request(
         method, f"/api/instagram{path}", headers=IG_HEADERS, json={}
     )
 
@@ -301,7 +302,7 @@ def test_whatsapp_extension_routes_are_501_for_instagram(
 def test_static_whatsapp_extension_routes_serve_whatsapp(path: str) -> None:
     app, _, _ = _app()
 
-    response = TestClient(app).get(f"/api/whatsapp{path}")
+    response = started(app).get(f"/api/whatsapp{path}")
 
     assert response.status_code == 200
 
@@ -309,7 +310,7 @@ def test_static_whatsapp_extension_routes_serve_whatsapp(path: str) -> None:
 def test_whatsapp_health_reports_only_the_inbox_and_api_version() -> None:
     app, _, _ = _app()
 
-    response = TestClient(app).get(
+    response = started(app).get(
         "/api/whatsapp/health", headers={INBOX_ID_HEADER: WA_INBOX}
     )
 
@@ -324,7 +325,7 @@ def test_whatsapp_health_reports_only_the_inbox_and_api_version() -> None:
 def test_shared_interactive_limits_serve_every_platform(platform: str) -> None:
     app, _, _ = _app()
 
-    response = TestClient(app).get(f"/api/{platform}/interactive/limits")
+    response = started(app).get(f"/api/{platform}/interactive/limits")
 
     assert response.status_code == 200
     assert response.json()["general"]["supported_platforms"] == [
@@ -339,7 +340,7 @@ def test_template_send_is_501_where_the_inbox_has_no_template_capability() -> No
     runtime.messengers[ig] = _Messenger(ig)
     runtime.messengers[ig].capability = lambda kind: None  # type: ignore[attr-defined]
 
-    response = TestClient(app).post(
+    response = started(app).post(
         "/api/instagram/templates/send-text",
         json={
             "recipient": {"kind": "phone_number", "value": "573001112233"},
@@ -356,7 +357,7 @@ def test_template_send_is_501_where_the_inbox_has_no_template_capability() -> No
 def test_unknown_platform_is_rejected() -> None:
     app, resolver, _ = _app()
 
-    response = TestClient(app).post(
+    response = started(app).post(
         "/api/telegram/messages/send-text", json=TEXT, headers=IG_HEADERS
     )
 
@@ -367,7 +368,7 @@ def test_unknown_platform_is_rejected() -> None:
 
 def test_legacy_default_inbox_never_answers_for_another_platform() -> None:
     app, resolver, _ = _app(InboxRoutingMode.LEGACY)
-    client = TestClient(app)
+    client = started(app)
 
     assert client.post("/api/whatsapp/messages/send-text", json=TEXT).status_code == 200
     response = client.post("/api/instagram/messages/send-text", json=TEXT)
@@ -532,7 +533,7 @@ def _with_instagram_capabilities(runtime: _Runtime) -> dict[Any, Any]:
 def test_comment_controls_reach_the_instagram_capability() -> None:
     app, _, runtime = _app()
     caps = _with_instagram_capabilities(runtime)
-    client = TestClient(app)
+    client = started(app)
 
     reply = client.post(
         "/api/instagram/comments/c-1/reply",
@@ -556,7 +557,7 @@ def test_capability_routes_are_501_where_the_platform_lacks_them() -> None:
     wa = InboxRef.whatsapp(WA_INBOX)
     runtime.messengers[wa] = _Messenger(wa)
     runtime.messengers[wa].capability = lambda kind: None  # type: ignore[attr-defined]
-    client = TestClient(app)
+    client = started(app)
     headers = {INBOX_ID_HEADER: WA_INBOX}
 
     hide = client.post("/api/whatsapp/comments/c-1/hide", headers=headers)
@@ -571,7 +572,7 @@ def test_capability_routes_are_501_where_the_platform_lacks_them() -> None:
 def test_reads_map_outcomes_to_http_status() -> None:
     app, _, runtime = _app()
     _with_instagram_capabilities(runtime)
-    client = TestClient(app)
+    client = started(app)
 
     found = client.get("/api/instagram/posts/123", headers=IG_HEADERS)
     missing = client.get("/api/instagram/posts/missing", headers=IG_HEADERS)
@@ -582,7 +583,7 @@ def test_reads_map_outcomes_to_http_status() -> None:
 
 def test_private_reply_sends_text_to_the_comment() -> None:
     app, _, runtime = _app()
-    client = TestClient(app)
+    client = started(app)
 
     response = client.post(
         "/api/instagram/messages/send-private-reply",
@@ -603,7 +604,7 @@ def test_private_reply_sends_text_to_the_comment() -> None:
 def test_private_reply_answers_one_status_per_failure(text: str, status: int) -> None:
     app, _, _ = _app()
 
-    response = TestClient(app).post(
+    response = started(app).post(
         "/api/instagram/messages/send-private-reply",
         json={"comment_id": "c-9", "text": text},
         headers=IG_HEADERS,
@@ -616,7 +617,7 @@ def test_media_upload_uses_the_instagram_media_library() -> None:
     app, _, runtime = _app()
     caps = _with_instagram_capabilities(runtime)
 
-    response = TestClient(app).post(
+    response = started(app).post(
         "/api/instagram/media/upload",
         files={"file": ("menu.png", b"png-bytes", "image/png")},
         headers=IG_HEADERS,
@@ -638,7 +639,7 @@ def test_whatsapp_media_upload_goes_through_the_media_library() -> None:
     runtime.messengers[wa] = _Messenger(wa)
     runtime.messengers[wa].capability = {IMediaLibrary: library}.get  # type: ignore[attr-defined]
 
-    response = TestClient(app).post(
+    response = started(app).post(
         "/api/whatsapp/media/upload",
         files={"file": ("voice.ogg", b"ogg-bytes", "application/octet-stream")},
         data={"media_type": "audio/ogg"},
@@ -659,7 +660,7 @@ def test_media_info_and_delete_follow_the_media_library() -> None:
     runtime.messengers[wa].capability = {  # type: ignore[attr-defined]
         IMediaLibrary: _Library(PlatformType.WHATSAPP, WA_INBOX)
     }.get
-    client = TestClient(app)
+    client = started(app)
     wa_headers = {INBOX_ID_HEADER: WA_INBOX}
 
     ig_info = client.get("/api/instagram/media/info/att-1", headers=IG_HEADERS)
@@ -677,7 +678,7 @@ def test_media_info_and_delete_follow_the_media_library() -> None:
 def test_media_download_serves_the_instagram_attachment() -> None:
     app, _, runtime = _app()
     caps = _with_instagram_capabilities(runtime)
-    client = TestClient(app)
+    client = started(app)
     url = "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=1&signature=x"
     encoded = url.replace(":", "%3A").replace("?", "%3F").replace("&", "%26")
 
@@ -708,7 +709,7 @@ def test_whatsapp_download_of_a_dead_media_id_answers_404() -> None:
     runtime.messengers[wa] = _Messenger(wa)
     runtime.messengers[wa].capability = {IMediaLibrary: library}.get  # type: ignore[attr-defined]
 
-    response = TestClient(app).get(
+    response = started(app).get(
         "/api/whatsapp/media/download/dead", headers={INBOX_ID_HEADER: WA_INBOX}
     )
 
@@ -720,7 +721,7 @@ def test_media_routes_are_501_without_a_media_library() -> None:
     wa = InboxRef.whatsapp(WA_INBOX)
     runtime.messengers[wa] = _Messenger(wa)
     runtime.messengers[wa].capability = lambda kind: None  # type: ignore[attr-defined]
-    client = TestClient(app)
+    client = started(app)
     headers = {INBOX_ID_HEADER: WA_INBOX}
 
     download = client.get("/api/whatsapp/media/download/123", headers=headers)
@@ -741,7 +742,7 @@ def test_media_routes_are_501_without_a_media_library() -> None:
 def test_send_text_answers_one_status_per_failure(text: str, status: int) -> None:
     app, _, _ = _app()
 
-    response = TestClient(app).post(
+    response = started(app).post(
         "/api/instagram/messages/send-text",
         json={**TEXT, "text": text},
         headers=IG_HEADERS,
@@ -753,7 +754,7 @@ def test_send_text_answers_one_status_per_failure(text: str, status: int) -> Non
 def test_failed_mark_as_read_is_a_4xx_not_a_200() -> None:
     app, _, runtime = _app()
 
-    response = TestClient(app).post(
+    response = started(app).post(
         "/api/whatsapp/messages/mark-as-read",
         json={"message_id": "wamid.1", "recipient": "573001112233", "typing": True},
         headers={INBOX_ID_HEADER: WA_INBOX},
@@ -773,7 +774,7 @@ def test_failed_mark_as_read_is_a_4xx_not_a_200() -> None:
 def test_specialized_failure_maps_the_error_code_not_the_error_text() -> None:
     app, _, _ = _app()
 
-    response = TestClient(app).post(
+    response = started(app).post(
         "/api/whatsapp/specialized/send-location",
         json={"recipient": "573001112233", "latitude": 4.6, "longitude": -74.1},
         headers={INBOX_ID_HEADER: WA_INBOX},
@@ -786,12 +787,13 @@ def test_api_event_names_the_platform_that_sent_even_when_it_failed() -> None:
     app, _, _ = _app()
     events: list[Any] = []
 
-    class _Dispatcher:
-        async def dispatch(self, event: Any, request: Any) -> None:
+    class _Dispatcher(APIEventDispatcher):
+        async def dispatch(self, event: Any) -> dict:
             events.append(event)
+            return {"success": True}
 
-    app.state.api_event_dispatcher = _Dispatcher()
-    client = TestClient(app)
+    app.state.api_event_dispatcher = _Dispatcher(None, app)  # type: ignore[arg-type]
+    client = started(app)
 
     ok = client.post("/api/instagram/messages/send-text", json=TEXT, headers=IG_HEADERS)
     failed = client.post(
